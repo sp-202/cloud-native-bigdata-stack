@@ -56,6 +56,9 @@ helm upgrade --install "$RELEASE" starrocks/kube-starrocks \
     -n "$NAMESPACE" \
     -f "$SCRIPT_DIR/starrocks-values.yaml"
 
+# MySQL query port only (NodePort 30930); the FE service itself is ClusterIP
+kubectl apply -f "$SCRIPT_DIR/starrocks-mysql-nodeport.yaml"
+
 echo "⏳ Waiting for StarRocksCluster to be running (first install pulls ~2.5GB of images)..."
 if ! timeout 900 bash -c "until kubectl -n $NAMESPACE get starrockscluster kube-starrocks -o jsonpath='{.status.phase}' 2>/dev/null | grep -qx running; do sleep 10; done"; then
     echo "❌ StarRocks did not become ready. Check: kubectl -n $NAMESPACE get starrockscluster,pods"

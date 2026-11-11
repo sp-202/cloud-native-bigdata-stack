@@ -31,13 +31,10 @@ starrocks:
       repository: starrocks/fe-ubuntu
       tag: 4.1.3
     # Same external ports as the legacy setup (MySQL clients / DBeaver use 30930)
+    # Internal only. Web UI via HTTPS ingress starrocks.<domain> (starrocks-ingress.yaml); the MySQL
+    # query port is exposed alone on NodePort 30930 by starrocks-mysql-nodeport.yaml.
     service:
-      type: NodePort
-      ports:
-        - containerPort: 9030
-          nodePort: 30930
-        - containerPort: 8030
-          nodePort: 30830
+      type: ClusterIP
     resources:
       requests:
         cpu: 500m

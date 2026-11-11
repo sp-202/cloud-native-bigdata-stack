@@ -1,0 +1,18 @@
+# StarRocks MySQL query port for SQL/BI clients outside the cluster (password-protected), and nothing else.
+# The FE service itself is ClusterIP (starrocks-values.yaml): the web UI is only reachable over HTTPS
+# (starrocks-ingress.yaml) and the internal RPC/edit-log ports are not exposed. Applied by deploy-starrocks.sh.
+apiVersion: v1
+kind: Service
+metadata:
+  name: starrocks-mysql-nodeport
+  namespace: starrocks
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/component: fe
+    app.starrocks.ownerreference/name: kube-starrocks-fe
+  ports:
+    - name: query
+      port: 9030
+      targetPort: 9030
+      nodePort: 30930

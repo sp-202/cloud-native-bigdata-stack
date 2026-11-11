@@ -145,6 +145,9 @@ fi
 bash k8s-platform-v2/02-database/minio-secrets.sh
 bash k8s-platform-v2/02-database/db-secrets.sh
 INGRESS_DOMAIN="$INGRESS_DOMAIN" bash k8s-platform-v2/03-apps/spark-connect-secrets.sh
+# HTTPS: wildcard certificate as Traefik default, and HTTP -> HTTPS redirect
+INGRESS_DOMAIN="$INGRESS_DOMAIN" bash k8s-platform-v2/04-configs/platform-tls.sh
+kubectl apply -f k8s-platform-v2/04-configs/traefik-config.yaml
 # The bucket job is immutable; recreate it so it runs with the current spec (idempotent)
 kubectl delete job minio-create-buckets -n default --ignore-not-found=true
 

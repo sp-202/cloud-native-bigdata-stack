@@ -4,7 +4,8 @@ metadata:
   name: centralized-ingress
   namespace: default
   annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
+    # HTTP and HTTPS (default certificate: TLSStore default, 04-configs/platform-tls.sh)
+    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
 spec:
   ingressClassName: traefik
   rules:

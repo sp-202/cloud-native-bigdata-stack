@@ -28,6 +28,17 @@ kubectl get secret <name> -o jsonpath='{.data.<key>}' | base64 -d; echo
 | `grafana-admin-creds` | `admin-user`, `admin-password` | Grafana login (`grafana.<domain>`) |
 | `superset/superset-claude-mcp-login`, `superset/superset-mcp-token` | `password`, `token` | Superset REST/MCP access for user `claude-mcp` |
 
+## HTTPS and exposed ports
+
+- Every `<app>.<domain>` host is served over HTTPS with a wildcard certificate signed by the platform's
+  private CA (`04-configs/platform-tls.sh`, Traefik TLSStore `default`; renew yearly by deleting secret
+  `kube-system/platform-wildcard-tls` and re-running the script). Clients trust the CA once:
+  `kubectl get configmap spark-connect-ca-cert -o jsonpath='{.data.ca\.crt}' > platform-ca.crt`.
+- Plain HTTP is never served: Traefik redirects port 80 to HTTPS (301, 308 for non-GET), see
+  `04-configs/traefik-config.yaml`.
+- The only ports open on the node: Traefik 80 (redirect only) and 443, and the StarRocks MySQL port 30930
+  (`03-apps/starrocks-mysql-nodeport.yaml`). Every other service is ClusterIP.
+
 ## MinIO
 
 - Workloads use the app user, never root. The app user has the `readwrite` policy and no admin rights.

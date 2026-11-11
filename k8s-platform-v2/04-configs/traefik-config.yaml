@@ -1,0 +1,14 @@
+# k3s-managed Traefik: every plain-HTTP request (port 80 / NodePort 30311) gets a permanent redirect
+# to HTTPS on 443, so nothing is ever served over HTTP. Certificates: TLSStore "default" (platform-tls.sh).
+# "to=:443" is the external port; the entrypoint name would redirect to Traefik's internal :8443.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    additionalArguments:
+      - "--entryPoints.web.http.redirections.entryPoint.to=:443"
+      - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
+      - "--entryPoints.web.http.redirections.entryPoint.permanent=true"

@@ -12,4 +12,4 @@ spec:
   selector:
     app: spark-connect-server
     spark-role: driver
-  type: NodePort
+  type: ClusterIP   # reached only through the HTTPS ingress spark.<domain>
