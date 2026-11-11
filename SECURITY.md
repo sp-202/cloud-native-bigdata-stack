@@ -4,6 +4,11 @@ No password or key is stored in git, `.env` or a manifest. Every one is a random
 (namespace `default` unless noted), created once by `02-database/minio-secrets.sh` and `02-database/db-secrets.sh`
 (both run by `deploy-v2.sh` / `deploy-gke.sh`; they never overwrite an existing secret).
 
+Secrets are encrypted at rest (k3s `secrets-encryption: true` in `/etc/rancher/k3s/config.yaml`, AES-CBC,
+enabled 2026-11-11). The key is `/var/lib/rancher/k3s/server/cred/encryption-config.json`; keep a copy off
+the server, because a restored datastore without it cannot decrypt any secret. Check with
+`sudo k3s secrets-encrypt status`. This protects disks and backups, not a live root login.
+
 Read a value:
 
 ```bash
