@@ -24,7 +24,6 @@ kubectl exec -it <airflow-scheduler-pod-name> -c airflow-scheduler -- airflow da
 *   **Key**: Includes `service-account.yaml` which grants Spark permission to create pods.
 
 ### `notebooks/`
-*   **JupyterHub**: The primary IDE. Features Apache Toree (Scala), SQL Magics, and `z.show()` formatting.
 *   **Marimo**: Reactive Python platform. Ideal for data dashboards and interactive widgets.
 *   **Polynote**: IDE-like experience with first-class Scala/Python interoperability.
 
@@ -42,4 +41,4 @@ kubectl exec -it <airflow-scheduler-pod-name> -c airflow-scheduler -- airflow da
 *   **Spark** talks to **Hive** to find data.
 *   **Hive** points Spark to **MinIO**.
 *   **Superset** reads from **Hive/Spark** to visualize.
-*   **Notebooks** (Jupyter/Marimo/Polynote) provide the UI to write and run Spark code.
+*   **Notebooks** (your own, through Spark Connect) provide the UI to write and run Spark code.

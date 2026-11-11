@@ -4,8 +4,12 @@ kind: Kustomization
 resources:
   - minio.yaml
   - postgres.yaml
+  - minio-rotation.yaml
 
 configMapGenerator:
+  - name: minio-rotation-script
+    files:
+      - rotate-minio-creds.sh
   - name: minio-scripts
     files:
       - create-buckets.sh

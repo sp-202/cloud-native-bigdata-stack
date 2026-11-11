@@ -15,14 +15,35 @@ spec:
       labels:
         app: postgres
     spec:
+      automountServiceAccountToken: false   # no Kubernetes API access needed
       containers:
       - name: postgres
         image: postgres:13
         env:
         - name: POSTGRES_USER
           value: "postgres"
+        # Passwords come from secrets (db-secrets.sh). POSTGRES_PASSWORD and the *_DB_PASSWORD values
+        # are only read by initdb (init-dbs.sh) on an empty volume; change existing ones with ALTER ROLE.
         - name: POSTGRES_PASSWORD
-          value: "password" # Root password (internal only)
+          valueFrom:
+            secretKeyRef:
+              name: postgres-creds
+              key: password
+        - name: HIVE_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: hive-db-creds
+              key: password
+        - name: AIRFLOW_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: airflow-db-creds
+              key: password
+        - name: SUPERSET_DB_PASSWORD     # same value as superset/superset-db (the Superset operator's copy)
+          valueFrom:
+            secretKeyRef:
+              name: superset-db-creds
+              key: password
         - name: PGDATA
           value: "/var/lib/postgresql/data/pgdata"
         livenessProbe:

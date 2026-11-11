@@ -141,16 +141,20 @@ if [ -f .env ]; then
   source .env
 fi
 
+# MinIO credentials: random values in secrets minio-root-creds / minio-app-creds (created once, never in git)
+bash k8s-platform-v2/02-database/minio-secrets.sh
+bash k8s-platform-v2/02-database/db-secrets.sh
+INGRESS_DOMAIN="$INGRESS_DOMAIN" bash k8s-platform-v2/03-apps/spark-connect-secrets.sh
+# The bucket job is immutable; recreate it so it runs with the current spec (idempotent)
+kubectl delete job minio-create-buckets -n default --ignore-not-found=true
+
 echo "Building and Applying Manifests..."
 kubectl kustomize --enable-helm ./k8s-platform-v2 | \
   sed "s/\$(INGRESS_DOMAIN)/$INGRESS_DOMAIN/g" | \
   sed "s|\$(SPARK_IMAGE)|$SPARK_IMAGE|g" | \
-  sed "s|\$(JUPYTERHUB_IMAGE)|$JUPYTERHUB_IMAGE|g" | \
   sed "s|\$(MARIMO_IMAGE)|$MARIMO_IMAGE|g" | \
   sed "s|\$(POLYNOTE_IMAGE)|$POLYNOTE_IMAGE|g" | \
   sed "s|\$(MINIO_ENDPOINT)|$MINIO_ENDPOINT|g" | \
-  sed "s|\$(AWS_ACCESS_KEY_ID)|$MINIO_ROOT_USER|g" | \
-  sed "s|\$(AWS_SECRET_ACCESS_KEY)|$MINIO_ROOT_PASSWORD|g" | \
   sed "s/$STATIC_DOMAIN_TO_REPLACE/$INGRESS_DOMAIN/g" | \
   kubectl apply --server-side --force-conflicts -f - || echo "First apply failed (likely CRDs), retrying..."
 
@@ -161,12 +165,9 @@ echo "Re-applying manifests..."
 kubectl kustomize --enable-helm ./k8s-platform-v2 | \
   sed "s/\$(INGRESS_DOMAIN)/$INGRESS_DOMAIN/g" | \
   sed "s|\$(SPARK_IMAGE)|$SPARK_IMAGE|g" | \
-  sed "s|\$(JUPYTERHUB_IMAGE)|$JUPYTERHUB_IMAGE|g" | \
   sed "s|\$(MARIMO_IMAGE)|$MARIMO_IMAGE|g" | \
   sed "s|\$(POLYNOTE_IMAGE)|$POLYNOTE_IMAGE|g" | \
   sed "s|\$(MINIO_ENDPOINT)|$MINIO_ENDPOINT|g" | \
-  sed "s|\$(AWS_ACCESS_KEY_ID)|$MINIO_ROOT_USER|g" | \
-  sed "s|\$(AWS_SECRET_ACCESS_KEY)|$MINIO_ROOT_PASSWORD|g" | \
   sed "s/$STATIC_DOMAIN_TO_REPLACE/$INGRESS_DOMAIN/g" | \
   kubectl apply --server-side --force-conflicts -f -
 
@@ -191,7 +192,6 @@ echo "K8s Dashboard:     https://dashboard.$INGRESS_DOMAIN"
 echo "Grafana:           http://grafana.$INGRESS_DOMAIN"
 echo "Airflow:           http://airflow.$INGRESS_DOMAIN"
 echo "MinIO Console:     http://minio.$INGRESS_DOMAIN"
-echo "JupyterHub:        http://jupyterhub.$INGRESS_DOMAIN"
 echo "Marimo:            http://marimo.$INGRESS_DOMAIN"
 echo "Polynote:          http://polynote.$INGRESS_DOMAIN"
 echo "Superset:          http://superset.$INGRESS_DOMAIN"

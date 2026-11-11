@@ -33,8 +33,6 @@ if [ -f "$ENV_FILE" ]; then
     source "$ENV_FILE"
     set +a
 fi
-MINIO_ROOT_USER="${MINIO_ROOT_USER:-minioadmin}"
-MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:-minioadmin}"
 if [ -z "$INGRESS_DOMAIN" ] && [ -f "$PROJECT_ROOT/k8s-platform-v2/04-configs/global-config.env" ]; then
     source "$PROJECT_ROOT/k8s-platform-v2/04-configs/global-config.env"
 fi
@@ -66,7 +64,15 @@ fi
 
 # The operator injects MYSQL_PWD into the FE container, so mysql inside it is authenticated.
 echo "📦 Applying catalogs and databases..."
-envsubst '${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD}' < "$SCRIPT_DIR/configs/starrocks-catalogs.sql" | \
+# Catalogs read MinIO with the app user (secret default/minio-app-creds, created by deploy-v2.sh)
+MINIO_APP_ACCESS_KEY=$(kubectl -n default get secret minio-app-creds -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d)
+MINIO_APP_SECRET_KEY=$(kubectl -n default get secret minio-app-creds -o jsonpath='{.data.AWS_SECRET_ACCESS_KEY}' | base64 -d)
+if [ -z "$MINIO_APP_ACCESS_KEY" ] || [ -z "$MINIO_APP_SECRET_KEY" ]; then
+    echo "❌ Secret default/minio-app-creds is missing. Run deploy-v2.sh first."
+    exit 1
+fi
+export MINIO_APP_ACCESS_KEY MINIO_APP_SECRET_KEY
+envsubst '${MINIO_APP_ACCESS_KEY} ${MINIO_APP_SECRET_KEY}' < "$SCRIPT_DIR/configs/starrocks-catalogs.sql" | \
     kubectl -n "$NAMESPACE" exec -i "$FE_POD" -- mysql -h 127.0.0.1 -P 9030 -u root
 kubectl -n "$NAMESPACE" exec "$FE_POD" -- mysql -h 127.0.0.1 -P 9030 -u root -e "SHOW CATALOGS;"
 

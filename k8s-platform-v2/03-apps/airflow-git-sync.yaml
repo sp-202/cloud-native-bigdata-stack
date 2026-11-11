@@ -13,6 +13,7 @@ spec:
       labels:
         app: airflow-git-sync
     spec:
+      automountServiceAccountToken: false   # no Kubernetes API access needed
       securityContext:
         fsGroup: 65533
         fsGroupChangePolicy: "OnRootMismatch"
@@ -23,10 +24,17 @@ spec:
           runAsUser: 0
           runAsGroup: 0
         env:
+          # MinIO app user (secret minio-app-creds, created by deploy-v2.sh)
           - name: MINIO_ACCESS_KEY
-            value: "minioadmin"
+            valueFrom:
+              secretKeyRef:
+                name: minio-app-creds
+                key: AWS_ACCESS_KEY_ID
           - name: MINIO_SECRET_KEY
-            value: "minioadmin"
+            valueFrom:
+              secretKeyRef:
+                name: minio-app-creds
+                key: AWS_SECRET_ACCESS_KEY
         resources:
           requests:
             memory: "128Mi"

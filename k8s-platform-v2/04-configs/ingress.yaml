@@ -30,29 +30,8 @@ spec:
             name: minio
             port:
               name: console
-  # MinIO API
-  - host: s3.$(INGRESS_DOMAIN)
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: minio
-            port:
-              name: api
+  # MinIO API (s3.<domain>) is not exposed: S3 access is cluster-internal only (minio.default.svc:9000)
   # Superset: served by the operator-managed Ingress in namespace "superset" (03-apps/superset/superset.yaml)
-  # JupyterHub
-  - host: jupyterhub.$(INGRESS_DOMAIN)
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: jupyterhub
-            port:
-              name: web
   # Spark UI
   - host: spark.$(INGRESS_DOMAIN)
     http:

@@ -1,0 +1,46 @@
+# Spark Connect from outside the cluster: gRPC over TLS through Traefik (port 443), token required.
+#   sc://spark-connect.$(INGRESS_DOMAIN):443/;use_ssl=true;token=<secret spark-connect-token>
+# Traefik terminates TLS with secret spark-connect-tls (signed by the private CA in ConfigMap
+# spark-connect-ca-cert, see spark-connect-secrets.sh) and forwards plain gRPC (h2c) to the server.
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-connect-grpc
+  namespace: default
+  annotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: h2c
+spec:
+  type: ClusterIP
+  selector:
+    app: spark-connect-server
+    spark-role: driver
+  ports:
+    - name: grpc
+      port: 15002
+      targetPort: 15002
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: spark-connect
+  namespace: default
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - spark-connect.$(INGRESS_DOMAIN)
+      secretName: spark-connect-tls
+  rules:
+    - host: spark-connect.$(INGRESS_DOMAIN)
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: spark-connect-grpc
+                port:
+                  name: grpc

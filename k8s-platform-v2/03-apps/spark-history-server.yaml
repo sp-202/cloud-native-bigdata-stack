@@ -13,6 +13,7 @@ spec:
       labels:
         app: spark-history-server
     spec:
+      automountServiceAccountToken: false   # no Kubernetes API access needed
       containers:
       - name: spark-history-server
         image: subhodeep2022/spark-bigdata:spark-4.0.1-uc-0.3.1-proper-way-v7-compatible-jars
@@ -24,6 +25,10 @@ spec:
           limits:
             cpu: "1500m"
             memory: "1.5Gi"
+        # MinIO app user: Spark copies AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY into fs.s3a.*
+        envFrom:
+        - secretRef:
+            name: minio-app-creds
         env:
         - name: SPARK_DAEMON_MEMORY
           value: "1g"
@@ -31,8 +36,6 @@ spec:
           value: >-
             -Dspark.history.fs.logDirectory=s3a://spark-logs/
             -Dspark.hadoop.fs.s3a.endpoint=http://minio.default.svc.cluster.local:9000
-            -Dspark.hadoop.fs.s3a.access.key=minioadmin
-            -Dspark.hadoop.fs.s3a.secret.key=minioadmin
             -Dspark.hadoop.fs.s3a.path.style.access=true
             -Dspark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem
             -Dspark.history.fs.subpath.enabled=true

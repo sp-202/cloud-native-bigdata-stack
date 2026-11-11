@@ -29,3 +29,8 @@ logs-from-spark*
 
 # Database dumps (contain password hashes / encrypted credentials)
 backups/**/*.dump
+
+# Local secrets (see .env.example)
+.env
+# Rendered by deploy-v2.sh (contains substituted values)
+generated-manifests.yaml

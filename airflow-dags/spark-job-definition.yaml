@@ -14,8 +14,8 @@ spec:
   sparkConf:
     # --- S3A CREDENTIALS & ENDPOINT ---
     "spark.hadoop.fs.s3a.endpoint": "http://minio.default.svc.cluster.local:9000" # Update to your MinIO IP
-    "spark.hadoop.fs.s3a.access.key": "minioadmin"
-    "spark.hadoop.fs.s3a.secret.key": "minioadmin"
+    "spark.hadoop.fs.s3a.access.key": "<from-secret-minio-app-creds>"
+    "spark.hadoop.fs.s3a.secret.key": "<from-secret-minio-app-creds>"
     
     # --- TIMEOUT FIXES (Using 200,000ms instead of 200ms) ---
     "spark.hadoop.fs.s3a.threads.keepalivetime": "60"

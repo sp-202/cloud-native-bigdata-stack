@@ -5,6 +5,9 @@ metadata:
   namespace: default
 spec:
   replicas: 1
+  # One server per data volume: never run old and new pods side by side
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: minio
@@ -13,15 +16,26 @@ spec:
       labels:
         app: minio
     spec:
+      automountServiceAccountToken: false   # no Kubernetes API access needed
       containers:
       - name: minio
-        image: minio/minio:latest
+        # Pinned to the running release (RELEASE.2025-09-07T16-13-09Z); "latest" re-pulled on every restart
+        image: minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+        imagePullPolicy: IfNotPresent
         args: ["server", "/data", "--console-address", ":9001"]
         env:
+        # Console/admin login, random, only in secret minio-root-creds (created by deploy-v2.sh).
+        # Applications use the separate app user in secret minio-app-creds.
         - name: MINIO_ROOT_USER
-          value: "minioadmin"
+          valueFrom:
+            secretKeyRef:
+              name: minio-root-creds
+              key: MINIO_ROOT_USER
         - name: MINIO_ROOT_PASSWORD
-          value: "minioadmin"
+          valueFrom:
+            secretKeyRef:
+              name: minio-root-creds
+              key: MINIO_ROOT_PASSWORD
         - name: MINIO_SERVER_URL
           value: "http://minio:9000" # Internal Service
         - name: MINIO_BROWSER_REDIRECT_URL
@@ -36,6 +50,17 @@ spec:
         ports:
         - containerPort: 9000
         - containerPort: 9001
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /minio/health/live
+            port: 9000
+          initialDelaySeconds: 10
+          periodSeconds: 20
         volumeMounts:
         - name: storage
           mountPath: /data
@@ -70,10 +95,16 @@ metadata:
 spec:
   template:
     spec:
+      automountServiceAccountToken: false   # no Kubernetes API access needed
       containers:
       - name: create-buckets
         image: minio/mc:latest
         command: ["/bin/bash", "/scripts/create-buckets.sh"]
+        envFrom:
+        - secretRef:
+            name: minio-root-creds
+        - secretRef:
+            name: minio-app-creds
         volumeMounts:
         - name: scripts
           mountPath: /scripts

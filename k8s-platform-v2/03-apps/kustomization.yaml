@@ -4,7 +4,6 @@ kind: Kustomization
 resources:
   - airflow.yaml
   - hive.yaml
-  - jupyterhub.yaml
   - airflow-git-sync.yaml
   - airflow-spark-rbac.yaml
   - airflow-rbac.yaml
@@ -13,6 +12,7 @@ resources:
 
   - spark-ui-service.yaml
   - spark-connect-server.yaml
+  - spark-connect-ingress.yaml
   # StarRocks is deployed by Helm + operator (deploy-starrocks.sh)
   # Generated Helm Charts
   - charts/gen/spark-operator.yaml

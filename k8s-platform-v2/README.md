@@ -66,6 +66,6 @@ To add a new component (e.g., Kafka):
 | **[`00-core`](00-core/README.md)**             | **Foundation**        | `Namespace`, `StorageClass`, `PVC`      |
 | **[`01-networking`](01-networking/README.md)** | **Traffic Control**   | `Traefik`, `IngressRoute`, `Middleware` |
 | **[`02-database`](02-database/README.md)**     | **State Layer**       | `Postgres`, `MinIO`, `Redis`            |
-| **[`03-apps`](03-apps/README.md)**             | **Application Layer** | `Airflow`, `Spark`, `Zeppelin`, `Hive`  |
+| **[`03-apps`](03-apps/README.md)**             | **Application Layer** | `Airflow`, `Spark`, `Hive`, `StarRocks`, `Superset`  |
 | **[`04-configs`](04-configs/README.md)**       | **Shared Configs**    | `Hadoop XMLs`, `Global Env Vars`        |
 | **[`05-monitoring`](05-monitoring/README.md)** | **Observability**     | `Prometheus`, `Grafana`, `Loki`         |

@@ -1,5 +1,9 @@
 grafana:
-  adminPassword: prom-operator
+  # Admin login from secret grafana-admin-creds (random, created by db-secrets.sh); no password in git
+  admin:
+    existingSecret: grafana-admin-creds
+    userKey: admin-user
+    passwordKey: admin-password
   additionalDataSources:
     - name: Loki
       type: loki

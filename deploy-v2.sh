@@ -118,8 +118,6 @@ fi
 
 # Set defaults if not present in .env
 MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://minio.default.svc.cluster.local:9000}"
-MINIO_ROOT_USER="${MINIO_ROOT_USER:-minioadmin}"
-MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:-minioadmin}"
 
 # headlamp (Replacing deprecated kubernetes-dashboard)
 echo "Generating headlamp manifests directly (Helm repo 404 bypass)..."
@@ -151,15 +149,19 @@ EOF
 
 echo "Deploying Stack to $INGRESS_DOMAIN..."
 
+# MinIO credentials: random values in secrets minio-root-creds / minio-app-creds (created once, never in git)
+bash k8s-platform-v2/02-database/minio-secrets.sh
+bash k8s-platform-v2/02-database/db-secrets.sh
+INGRESS_DOMAIN="$INGRESS_DOMAIN" bash k8s-platform-v2/03-apps/spark-connect-secrets.sh
+# The bucket job is immutable; recreate it so it runs with the current spec (idempotent)
+kubectl delete job minio-create-buckets -n default --ignore-not-found=true
+
 # Apply Manifests
 # Note: piped through sed to replace variables using .env values
 kubectl kustomize --enable-helm ./k8s-platform-v2 | \
   sed "s/\$(INGRESS_DOMAIN)/$INGRESS_DOMAIN/g" | \
   sed "s|\$(SPARK_IMAGE)|$SPARK_IMAGE|g" | \
-  sed "s|\$(JUPYTERHUB_IMAGE)|$JUPYTERHUB_IMAGE|g" | \
   sed "s|\$(MINIO_ENDPOINT)|$MINIO_ENDPOINT|g" | \
-  sed "s|\$(AWS_ACCESS_KEY_ID)|$MINIO_ROOT_USER|g" | \
-  sed "s|\$(AWS_SECRET_ACCESS_KEY)|$MINIO_ROOT_PASSWORD|g" | \
   sed "s/$STATIC_DOMAIN_TO_REPLACE/$INGRESS_DOMAIN/g" > generated-manifests.yaml
 
 # Pre-cleanup to avoid immutable field errors
@@ -168,8 +170,6 @@ echo "Pre-cleaning immutable resources..."
 kubectl delete deployment postgres -n default --ignore-not-found=true
 
 echo "Pre-cleaning immutable RBAC..."
-kubectl delete clusterrolebinding jupyterhub-spark --ignore-not-found=true
-kubectl delete clusterrole jupyterhub-spark --ignore-not-found=true
 
 
 kubectl apply --server-side --force-conflicts -f generated-manifests.yaml
@@ -181,7 +181,6 @@ kubectl wait --for=condition=available --timeout=300s deployment/postgres -n def
 echo "Deployment Complete!"
 echo "Superset: http://superset.$INGRESS_DOMAIN"
 echo "k8s-Dashboard: http://headlamp.$INGRESS_DOMAIN"
-echo "JupyterHub: http://jupyterhub.$INGRESS_DOMAIN"
 echo "Minio: http://minio.$INGRESS_DOMAIN"
 echo "Grafana: http://grafana.$INGRESS_DOMAIN"
 echo "Spark: http://spark.$INGRESS_DOMAIN"

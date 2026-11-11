@@ -1,0 +1,112 @@
+# Weekly MinIO credential rotation (script: rotate-minio-creds.sh, mounted from ConfigMap minio-rotation-script).
+# Sunday 19:45 UTC: between the 18:30 and 21:30 pipeline runs; the script also waits for running Spark jobs.
+# Rotate now:  kubectl create job --from=cronjob/minio-credential-rotation minio-rotate-now
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: minio-rotation
+  namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: minio-rotation
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["minio-app-creds", "minio-root-creds"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: minio-rotation
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: minio-rotation
+subjects:
+  - kind: ServiceAccount
+    name: minio-rotation
+    namespace: default
+---
+# StarRocks external catalogs hold the MinIO app key
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: minio-rotation
+  namespace: starrocks
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: minio-rotation
+  namespace: starrocks
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: minio-rotation
+subjects:
+  - kind: ServiceAccount
+    name: minio-rotation
+    namespace: default
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: minio-credential-rotation
+  namespace: default
+spec:
+  schedule: "45 19 * * 0"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0                # never re-run a half-finished rotation automatically
+      activeDeadlineSeconds: 5400
+      template:
+        spec:
+          serviceAccountName: minio-rotation
+          restartPolicy: Never
+          containers:
+            - name: rotate
+              image: alpine/k8s:1.33.4
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "/scripts/rotate-minio-creds.sh"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+          volumes:
+            - name: script
+              configMap:
+                name: minio-rotation-script

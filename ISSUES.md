@@ -83,8 +83,8 @@ PROPERTIES (
     "type" = "deltalake",
     "hive.metastore.uris" = "thrift://hive-metastore:9083",
     "aws.s3.use_instance_profile" = "false",
-    "aws.s3.access_key" = "minioadmin",
-    "aws.s3.secret_key" = "minioadmin",
+    "aws.s3.access_key" = "<from-secret-minio-app-creds>",
+    "aws.s3.secret_key" = "<from-secret-minio-app-creds>",
     "aws.s3.endpoint" = "http://minio:9000",
     "aws.s3.enable_path_style_access" = "true"
 );

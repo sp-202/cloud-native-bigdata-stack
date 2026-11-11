@@ -14,7 +14,7 @@
     </property>
     <property>
         <name>javax.jdo.option.ConnectionPassword</name>
-        <value>hive</value>
+        <value>${env.HIVE_DB_PASSWORD}</value>
     </property>
     <property>
         <name>hive.metastore.warehouse.dir</name>
@@ -24,14 +24,8 @@
         <name>fs.s3a.endpoint</name>
         <value>http://minio.default.svc.cluster.local:9000</value>
     </property>
-    <property>
-        <name>fs.s3a.access.key</name>
-        <value>minioadmin</value>
-    </property>
-    <property>
-        <name>fs.s3a.secret.key</name>
-        <value>minioadmin</value>
-    </property>
+    <!-- No fs.s3a.access.key/secret.key here: S3A reads AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+         from the environment (secret minio-app-creds, see hive.yaml) -->
     <property>
         <name>fs.s3a.path.style.access</name>
         <value>true</value>

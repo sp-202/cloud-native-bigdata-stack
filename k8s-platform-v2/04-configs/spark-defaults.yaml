@@ -54,8 +54,8 @@ data:
 
     # --- MinIO S3A Configuration ---
     spark.hadoop.fs.s3a.endpoint                http://minio:9000
-    spark.hadoop.fs.s3a.access.key              minioadmin
-    spark.hadoop.fs.s3a.secret.key              minioadmin
+    spark.hadoop.fs.s3a.access.key              <from-secret-minio-app-creds>
+    spark.hadoop.fs.s3a.secret.key              <from-secret-minio-app-creds>
     spark.hadoop.fs.s3a.path.style.access       true
     spark.hadoop.fs.s3a.connection.ssl.enabled  false
     spark.hadoop.fs.s3a.threads.keepalivetime   60

@@ -28,9 +28,9 @@ spec:
         mountPath: /opt/spark/scripts
     env:
       - name: AWS_ACCESS_KEY_ID
-        value: minioadmin
+        value: <from-secret-minio-app-creds>
       - name: AWS_SECRET_ACCESS_KEY
-        value: minioadmin
+        value: <from-secret-minio-app-creds>
   executor:
     cores: 1
     instances: 1
@@ -42,9 +42,9 @@ spec:
         mountPath: /opt/spark/scripts
     env:
       - name: AWS_ACCESS_KEY_ID
-        value: minioadmin
+        value: <from-secret-minio-app-creds>
       - name: AWS_SECRET_ACCESS_KEY
-        value: minioadmin
+        value: <from-secret-minio-app-creds>
   sparkConf:
     "spark.hadoop.fs.s3a.endpoint": "http://minio.default.svc.cluster.local:9000"
     "spark.hadoop.fs.s3a.path.style.access": "true"

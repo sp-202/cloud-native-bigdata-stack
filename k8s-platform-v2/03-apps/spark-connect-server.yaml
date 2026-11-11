@@ -42,6 +42,7 @@ spec:
               --conf spark.kubernetes.driver.pod.name=$POD_NAME \
               --conf spark.kubernetes.namespace=default \
               --conf spark.sql.connect.port=15002 \
+              --conf spark.connect.authenticate.token=$SPARK_CONNECT_AUTHENTICATE_TOKEN \
               --conf spark.sql.connect.common.enforce_pyspark_compat=true \
               --conf spark.hadoop.fs.s3a.path.style.access=true \
               --conf spark.hadoop.fs.s3a.connection.ssl.enabled=false \
@@ -62,11 +63,20 @@ spec:
           envFrom:
             - configMapRef:
                 name: global-config
+            # MinIO app user: AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY for the s3a flags above
+            - secretRef:
+                name: minio-app-creds
           env:
             - name: POD_IP
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
+            # Clients must send this token (secret spark-connect-token); TLS is done by Traefik, see spark-connect-ingress.yaml
+            - name: SPARK_CONNECT_AUTHENTICATE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: spark-connect-token
+                  key: token
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -106,19 +116,4 @@ spec:
     app: spark-connect-server
     spark-role: driver
   type: ClusterIP
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: spark-connect-server-nodeport
-  namespace: default
-spec:
-  type: NodePort
-  ports:
-    - name: spark-connect-grpc
-      port: 15002
-      targetPort: 15002
-      nodePort: 30002
-  selector:
-    app: spark-connect-server
-    spark-role: driver
+# No NodePort: external clients connect through spark-connect-ingress.yaml (TLS + token)

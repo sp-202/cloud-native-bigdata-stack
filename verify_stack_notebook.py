@@ -13,8 +13,8 @@ from pyspark.sql import SparkSession
 # Configuration
 HMS_URI = "thrift://hive-metastore:9083"
 MINIO_ENDPOINT = "http://minio.default.svc.cluster.local:9000"
-ACCESS_KEY = "minioadmin"
-SECRET_KEY = "minioadmin"
+ACCESS_KEY = "<from-secret-minio-app-creds>"
+SECRET_KEY = "<from-secret-minio-app-creds>"
 TABLE_NAME = "default.notebook_verification_test"
 S3_PATH = "s3a://test-bucket/notebook_data"
 

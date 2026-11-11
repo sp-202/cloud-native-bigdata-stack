@@ -6,7 +6,7 @@ This directory centralizes configuration files that are used by **multiple** app
 
 ### 1. `core-site.xml` (Hadoop Config)
 *   **Purpose**: Defines how to talk to S3/MinIO.
-*   **Used By**: Spark, Hive, Zeppelin.
+*   **Used By**: Spark, Hive.
 *   **Critical Settings**:
     *   `fs.s3a.endpoint`: The MinIO URL.
     *   `fs.s3a.access.key`: Credentials.

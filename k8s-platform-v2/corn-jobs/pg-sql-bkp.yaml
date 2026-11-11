@@ -10,17 +10,28 @@ spec:
     spec:
       template:
         spec:
+          automountServiceAccountToken: false   # no Kubernetes API access needed
           containers:
           - name: backup-worker
             # Use the official image we know your cluster can pull
             image: postgres:13-alpine 
             env:
             - name: PGPASSWORD
-              value: "password"
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-creds
+                  key: password
+            # MinIO app user (secret minio-app-creds, created by deploy-v2.sh)
             - name: MINIO_ACCESS_KEY
-              value: "minioadmin"
+              valueFrom:
+                secretKeyRef:
+                  name: minio-app-creds
+                  key: AWS_ACCESS_KEY_ID
             - name: MINIO_SECRET_KEY
-              value: "minioadmin"
+              valueFrom:
+                secretKeyRef:
+                  name: minio-app-creds
+                  key: AWS_SECRET_ACCESS_KEY
             - name: MINIO_BUCKET
               value: "backup"
             - name: MINIO_URL
