@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
   - ingress.yaml
+  - admin-ip-allowlist.yaml
 
 configMapGenerator:
   - name: global-config

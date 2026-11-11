@@ -33,15 +33,5 @@ spec:
               name: console
   # MinIO API (s3.<domain>) is not exposed: S3 access is cluster-internal only (minio.default.svc:9000)
   # Superset: served by the operator-managed Ingress in namespace "superset" (03-apps/superset/superset.yaml)
-  # Spark UI
-  - host: spark.$(INGRESS_DOMAIN)
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: spark-ui
-            port:
-              name: spark-ui
+  # Spark UI: own ingress with an IP allow-list, see admin-ip-allowlist.yaml
 

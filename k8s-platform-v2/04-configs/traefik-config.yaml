@@ -1,6 +1,11 @@
-# k3s-managed Traefik: every plain-HTTP request (port 80 / NodePort 30311) gets a permanent redirect
-# to HTTPS on 443, so nothing is ever served over HTTP. Certificates: TLSStore "default" (platform-tls.sh).
-# "to=:443" is the external port; the entrypoint name would redirect to Traefik's internal :8443.
+# k3s-managed Traefik.
+# - Every plain-HTTP request gets a permanent redirect to HTTPS on 443, so nothing is ever served over
+#   HTTP. "to=:443" is the external port (the entrypoint name would redirect to the internal :8443).
+#   Certificates: TLSStore "default" (platform-tls.sh).
+# - Traefik binds the node's ports 80/443 itself (hostPort) instead of going through k3s ServiceLB:
+#   ServiceLB NATs every connection, so Traefik would only ever see 10.42.0.1 and the ipAllowList
+#   middlewares (admin-ip-allowlist.yaml) could not work. The Service is therefore ClusterIP.
+# - Two pods cannot hold the same host ports, so updates replace the pod instead of surging.
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
 metadata:
@@ -8,6 +13,18 @@ metadata:
   namespace: kube-system
 spec:
   valuesContent: |-
+    ports:
+      web:
+        hostPort: 80
+      websecure:
+        hostPort: 443
+    service:
+      type: ClusterIP
+    updateStrategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxUnavailable: 1
+        maxSurge: 0
     additionalArguments:
       - "--entryPoints.web.http.redirections.entryPoint.to=:443"
       - "--entryPoints.web.http.redirections.entryPoint.scheme=https"

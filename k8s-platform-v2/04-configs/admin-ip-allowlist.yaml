@@ -1,0 +1,57 @@
+# Admin-only web UIs without their own login: reachable only from the admin's machine.
+# Traefik sees real client IPs because its Service uses externalTrafficPolicy: Local (traefik-config.yaml).
+# Change sourceRange if the admin IP changes (DHCP) or more admins are added.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: admin-ip-only
+  namespace: default
+spec:
+  ipAllowList:
+    sourceRange:
+      - 172.30.26.62/32
+---
+# Spark UI (Spark Connect driver), split out of centralized-ingress so the restriction applies to it alone
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: spark-ui-ingress
+  namespace: default
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    traefik.ingress.kubernetes.io/router.middlewares: default-admin-ip-only@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: spark.$(INGRESS_DOMAIN)
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: spark-ui
+                port:
+                  name: spark-ui
+---
+# git-sync webhook / status endpoint
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: airflow-git-sync-ingress
+  namespace: default
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: default-admin-ip-only@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: git-sync.$(INGRESS_DOMAIN)
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: airflow-git-sync-service
+                port:
+                  number: 9533

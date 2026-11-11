@@ -65,6 +65,9 @@ kind: Ingress
 metadata:
   name: spark-history-ingress
   namespace: default
+  annotations:
+    # Admin machine only (no login of its own), see 04-configs/admin-ip-allowlist.yaml
+    traefik.ingress.kubernetes.io/router.middlewares: default-admin-ip-only@kubernetescrd
 spec:
   ingressClassName: traefik  # <--- This replaces the deprecated annotation
   rules:
