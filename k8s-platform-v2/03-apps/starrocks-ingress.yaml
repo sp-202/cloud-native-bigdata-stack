@@ -4,6 +4,9 @@ kind: Ingress
 metadata:
   name: starrocks-fe-ingress
   namespace: starrocks
+  annotations:
+    # Admin machine only (04-configs/admin-ip-allowlist.yaml)
+    traefik.ingress.kubernetes.io/router.middlewares: starrocks-admin-ip-only@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:

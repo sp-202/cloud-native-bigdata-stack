@@ -133,6 +133,7 @@ metadata:
   annotations:
     # HTTP and HTTPS (default certificate: TLSStore default, 04-configs/platform-tls.sh)
     traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    traefik.ingress.kubernetes.io/router.middlewares: kube-system-admin-ip-only@kubernetescrd   # admin machine only
 spec:
   ingressClassName: traefik
   rules:

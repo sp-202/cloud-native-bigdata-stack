@@ -1,11 +1,33 @@
-# Admin-only web UIs without their own login: reachable only from the admin's machine.
-# Traefik sees real client IPs because its Service uses externalTrafficPolicy: Local (traefik-config.yaml).
+# Admin web UIs, reachable only from the admin's machine: Spark UI, Spark History, git-sync,
+# Airflow, MinIO console (centralized-ingress), Grafana, Headlamp, StarRocks. Superset stays open.
+# Traefik only resolves middlewares in the ingress's own namespace, hence one copy per namespace.
+# Traefik sees real client IPs because it binds the node's ports itself (hostPort, traefik-config.yaml).
 # Change sourceRange if the admin IP changes (DHCP) or more admins are added.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: admin-ip-only
   namespace: default
+spec:
+  ipAllowList:
+    sourceRange:
+      - 172.30.26.62/32
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: admin-ip-only
+  namespace: kube-system
+spec:
+  ipAllowList:
+    sourceRange:
+      - 172.30.26.62/32
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: admin-ip-only
+  namespace: starrocks
 spec:
   ipAllowList:
     sourceRange:
