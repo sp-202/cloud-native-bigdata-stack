@@ -18,7 +18,7 @@ spec:
       automountServiceAccountToken: false   # no Kubernetes API access needed
       containers:
       - name: postgres
-        image: postgres:13
+        image: postgres:17.12   # upgraded from 13 on 2026-11-26 (pg_dumpall restore; Airflow 3.4 needs PG14+)
         env:
         - name: POSTGRES_USER
           value: "postgres"
@@ -73,7 +73,7 @@ spec:
       volumes:
       - name: storage
         persistentVolumeClaim:
-          claimName: postgres-data-pvc
+          claimName: postgres17-data-pvc   # PG13 data stays on postgres-data-pvc (rollback copy)
       - name: init-scripts
         configMap:
           name: postgres-init

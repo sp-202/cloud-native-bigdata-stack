@@ -6,22 +6,12 @@ metadata:
   annotations:
     # HTTP and HTTPS (default certificate: TLSStore default, 04-configs/platform-tls.sh)
     traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
-    # Airflow and the MinIO console: admin machine only (admin-ip-allowlist.yaml)
+    # MinIO console: admin machine only (admin-ip-allowlist.yaml)
     traefik.ingress.kubernetes.io/router.middlewares: default-admin-ip-only@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
-  # Airflow
-  - host: airflow.$(INGRESS_DOMAIN)
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: airflow-webserver
-            port:
-              name: web
+  # Airflow: namespace airflow, 03-apps/airflow/airflow-ingress.yaml
   # MinIO Console
   - host: minio.$(INGRESS_DOMAIN)
     http:

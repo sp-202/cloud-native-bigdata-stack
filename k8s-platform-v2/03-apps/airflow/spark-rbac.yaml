@@ -1,0 +1,40 @@
+# Airflow 3 (namespace "airflow") submits SparkApplications into namespace "default".
+# LocalExecutor runs the tasks inside the scheduler pod, so only its service account needs this.
+# cncf.kubernetes 10.x SparkKubernetesOperator: create the SparkApplication, follow the driver pod
+# and its log, patch the pod (reattach/"already checked" labels), read events on failure, delete
+# the SparkApplication when the task ends.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow3-spark-submitter
+  namespace: default
+rules:
+- apiGroups: ["sparkoperator.k8s.io"]
+  resources: ["sparkapplications"]
+  verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
+- apiGroups: ["sparkoperator.k8s.io"]
+  resources: ["sparkapplications/status"]
+  verbs: ["get"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch", "patch"]
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow3-spark-submitter
+  namespace: default
+subjects:
+- kind: ServiceAccount
+  name: airflow-scheduler
+  namespace: airflow
+roleRef:
+  kind: Role
+  name: airflow3-spark-submitter
+  apiGroup: rbac.authorization.k8s.io

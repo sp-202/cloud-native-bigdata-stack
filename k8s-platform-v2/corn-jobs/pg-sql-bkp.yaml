@@ -14,7 +14,7 @@ spec:
           containers:
           - name: backup-worker
             # Use the official image we know your cluster can pull
-            image: postgres:13-alpine 
+            image: postgres:17.12-alpine   # client must be >= server version (PG17)
             env:
             - name: PGPASSWORD
               valueFrom:

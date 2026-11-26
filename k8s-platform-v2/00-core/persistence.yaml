@@ -12,6 +12,21 @@ spec:
   # storageClassName: standard # Use standard (HDD) to avoid SSD quota
 
 ---
+# PostgreSQL 17 data (live since the 13 -> 17 upgrade). postgres-data-pvc above holds the old PG13 data.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres17-data-pvc
+  namespace: default
+spec:
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

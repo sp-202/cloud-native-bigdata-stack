@@ -1,0 +1,14 @@
+# Task logs volume (values.yaml logs.persistence.existingClaim). The chart's own logs PVC is
+# ReadWriteMany, which local-path can't provision; ReadWriteOnce works here because all Airflow
+# pods run on the one node.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-logs-rwo
+  namespace: airflow
+spec:
+  storageClassName: local-path
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi

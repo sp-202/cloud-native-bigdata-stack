@@ -23,7 +23,11 @@ kubectl get secret <name> -o jsonpath='{.data.<key>}' | base64 -d; echo
 | `hive-db-creds` | `password` | Postgres role `hive` (Hive metastore, `${env.HIVE_DB_PASSWORD}` in `hive-site.xml`) |
 | `airflow-db-creds` | `password`, `sql_alchemy_conn` | Postgres role `airflow` |
 | `airflow-fernet` | `fernet_key` | Airflow encryption of stored connections/variables |
-| `airflow-admin-creds` | `username`, `password` | Airflow web login (`airflow.<domain>`) |
+| `airflow-db-creds` → `airflow/airflow-metadata` | `connection` | Airflow 3 metadata DB `airflow3` (role `airflow`), built by `deploy-airflow.sh` |
+| `airflow-fernet` → `airflow/airflow-fernet` | `fernet-key` (same value) | Airflow 3 encryption of stored connections; must never change |
+| `airflow/airflow-api-secret`, `airflow/airflow-jwt` | `api-secret-key`, `jwt-secret` | Airflow 3 API server / task JWT signing (random, created once) |
+| `airflow/airflow-admin-creds` | `username`, `password`, `previous-password` | Airflow web login (`airflow.<domain>`). **Rotated weekly** (Sun 20:00 UTC) by CronJob `airflow/airflow-admin-rotation`, verified by a real login, rolled back on failure. Rotate now: `kubectl -n airflow create job --from=cronjob/airflow-admin-rotation airflow-admin-rotate-now` |
+| `airflow-admin-creds` (default) | `username`, `password` | Retired Airflow 2.7 login (rollback only) |
 | `superset-db-creds`, `superset/superset-db` | `password` (same value) | Postgres role `superset` |
 | `grafana-admin-creds` | `admin-user`, `admin-password` | Grafana login (`grafana.<domain>`) |
 | `superset/superset-claude-mcp-login`, `superset/superset-mcp-token` | `password`, `token` | Superset REST/MCP access for user `claude-mcp` |

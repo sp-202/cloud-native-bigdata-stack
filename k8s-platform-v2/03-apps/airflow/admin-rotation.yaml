@@ -1,0 +1,79 @@
+# Weekly Airflow admin login rotation (script rotate_admin.py, ConfigMap airflow-admin-rotation-script,
+# created by deploy-airflow.sh). Sunday 20:00 UTC, after the MinIO rotation (19:45).
+# Current login: kubectl -n airflow get secret airflow-admin-creds -o jsonpath='{.data.password}' | base64 -d
+# Rotate now:    kubectl -n airflow create job --from=cronjob/airflow-admin-rotation airflow-admin-rotate-now
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: airflow-admin-rotation
+  namespace: airflow
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow-admin-rotation
+  namespace: airflow
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["airflow-admin-creds"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-admin-rotation
+  namespace: airflow
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: airflow-admin-rotation
+subjects:
+  - kind: ServiceAccount
+    name: airflow-admin-rotation
+    namespace: airflow
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: airflow-admin-rotation
+  namespace: airflow
+spec:
+  schedule: "0 20 * * 0"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 604800
+      template:
+        spec:
+          serviceAccountName: airflow-admin-rotation
+          restartPolicy: Never
+          containers:
+            - name: rotate
+              image: apache/airflow:3.4.0
+              command: ["python", "/scripts/rotate_admin.py"]
+              env:
+                - name: POD_NAMESPACE
+                  valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+                - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+                  valueFrom: {secretKeyRef: {name: airflow-metadata, key: connection}}
+                - name: AIRFLOW__CORE__FERNET_KEY
+                  valueFrom: {secretKeyRef: {name: airflow-fernet, key: fernet-key}}
+                - name: AIRFLOW__CORE__AUTH_MANAGER
+                  value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+                - name: AIRFLOW__CORE__LOAD_EXAMPLES
+                  value: "False"
+              resources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {cpu: 500m, memory: 768Mi}
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+          volumes:
+            - name: script
+              configMap:
+                name: airflow-admin-rotation-script
