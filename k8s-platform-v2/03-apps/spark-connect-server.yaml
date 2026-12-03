@@ -37,6 +37,8 @@ spec:
               --conf spark.dynamicAllocation.executorIdleTimeout=120s \
               --conf spark.dynamicAllocation.shuffleTracking.timeout=120s \
               --conf spark.dynamicAllocation.cachedExecutorIdleTimeout=300s \
+              --conf spark.executor.memory=6g \
+              --conf spark.executor.cores=2 \
               --conf spark.sql.shuffle.partitions=4 \
               --conf spark.kubernetes.container.image=$(SPARK_IMAGE) \
               --conf spark.kubernetes.driver.pod.name=$POD_NAME \

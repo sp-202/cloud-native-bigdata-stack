@@ -9,6 +9,7 @@ resources:
   # - dashboard-transport.yaml
   - spark-ui-service.yaml
   - spark-service-monitor.yaml
+  - traefik-pod-monitor.yaml
   # Generated Helm Charts
   - charts/gen/kube-prometheus-stack.yaml
   - charts/gen/loki-stack.yaml

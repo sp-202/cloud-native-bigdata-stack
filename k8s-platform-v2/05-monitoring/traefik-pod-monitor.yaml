@@ -1,0 +1,22 @@
+# Scrapes the k3s-managed Traefik (kube-system). Traefik already serves Prometheus metrics on its
+# "metrics" entrypoint (:9100, --metrics.prometheus=true), but kube-prometheus-stack ignores the
+# prometheus.io/* pod annotations, so without this nothing collected them.
+# PodMonitor rather than ServiceMonitor: the k3s chart's Service only exposes web/websecure.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: traefik
+  namespace: kube-system
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+  namespaceSelector:
+    matchNames:
+      - kube-system
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
