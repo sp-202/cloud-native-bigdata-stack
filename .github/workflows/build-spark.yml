@@ -1,0 +1,506 @@
+name: Build and Publish Spark Image
+
+on:
+  push:
+    branches:
+      - main
+      - beta-2.0
+    paths:
+      - "docker/spark/**"
+      - ".github/workflows/build-spark.yml"
+    tags:
+      - "spark-*"
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: "Optional version preset (overridden by any non-empty fields below)"
+        required: false
+        type: choice
+        options:
+          - ""
+          - "4.2"
+          - "4.1"
+          - "4.0"
+          - "3.5"
+        default: ""
+      spark_version:
+        description: "Spark version (blank = docker/spark/versions.env)"
+        required: false
+        type: string
+        default: ""
+      iceberg_version:
+        description: "Apache Iceberg version (blank = versions.env or preset)"
+        required: false
+        type: string
+        default: ""
+      iceberg_spark_version:
+        description: "Iceberg Spark runtime minor version, e.g. 4.1 (blank = versions.env or preset)"
+        required: false
+        type: string
+        default: ""
+      hadoop_aws_version:
+        description: "hadoop-aws JAR version (blank = versions.env or preset)"
+        required: false
+        type: string
+        default: ""
+      aws_sdk_v2_version:
+        description: "AWS SDK v2 bundle version (blank = versions.env or preset)"
+        required: false
+        type: string
+        default: ""
+      scala_version:
+        description: "Scala binary version (blank = versions.env)"
+        required: false
+        type: choice
+        options:
+          - ""
+          - "2.13"
+          - "2.12"
+        default: ""
+      java_version:
+        description: "Eclipse Temurin JRE version (blank = versions.env)"
+        required: false
+        type: choice
+        options:
+          - ""
+          - "17"
+          - "21"
+          - "11"
+        default: ""
+      python_version:
+        description: "Python version (blank = versions.env)"
+        required: false
+        type: string
+        default: ""
+      image_version:
+        description: "Image version suffix, e.g. v2 (blank = versions.env or git tag)"
+        required: false
+        type: string
+        default: ""
+      platforms:
+        description: "Target build platforms"
+        required: false
+        type: choice
+        options:
+          - "linux/amd64"
+          - "linux/amd64,linux/arm64"
+        default: "linux/amd64"
+      push:
+        description: "Push built image to container registry"
+        required: false
+        type: boolean
+        default: true
+      tag_latest:
+        description: "Also tag and push :latest"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-spark-${{ github.ref }}-${{ inputs.spark_version || inputs.preset || 'manifest' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  resolve-versions:
+    name: Resolve Versions & Tags
+    runs-on: ubuntu-latest
+    outputs:
+      spark_version: ${{ steps.resolve.outputs.spark_version }}
+      hadoop_version: ${{ steps.resolve.outputs.hadoop_version }}
+      scala_version: ${{ steps.resolve.outputs.scala_version }}
+      java_version: ${{ steps.resolve.outputs.java_version }}
+      ubuntu_codename: ${{ steps.resolve.outputs.ubuntu_codename }}
+      python_version: ${{ steps.resolve.outputs.python_version }}
+      iceberg_version: ${{ steps.resolve.outputs.iceberg_version }}
+      iceberg_spark_version: ${{ steps.resolve.outputs.iceberg_spark_version }}
+      iceberg_git_ref: ${{ steps.resolve.outputs.iceberg_git_ref }}
+      hadoop_aws_version: ${{ steps.resolve.outputs.hadoop_aws_version }}
+      aws_sdk_v2_version: ${{ steps.resolve.outputs.aws_sdk_v2_version }}
+      postgres_version: ${{ steps.resolve.outputs.postgres_version }}
+      mssql_jdbc_version: ${{ steps.resolve.outputs.mssql_jdbc_version }}
+      docker_registry: ${{ steps.resolve.outputs.docker_registry }}
+      docker_repository: ${{ steps.resolve.outputs.docker_repository }}
+      image_version: ${{ steps.resolve.outputs.image_version }}
+      primary_tag: ${{ steps.resolve.outputs.primary_tag }}
+      tags: ${{ steps.resolve.outputs.tags }}
+      platforms: ${{ steps.resolve.outputs.platforms }}
+      push: ${{ steps.resolve.outputs.push }}
+      build_date: ${{ steps.resolve.outputs.build_date }}
+      vcs_ref: ${{ steps.resolve.outputs.vcs_ref }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version manifest and Docker tags
+        id: resolve
+        env:
+          INPUT_PRESET: ${{ inputs.preset }}
+          INPUT_SPARK_VERSION: ${{ inputs.spark_version }}
+          INPUT_ICEBERG_VERSION: ${{ inputs.iceberg_version }}
+          INPUT_ICEBERG_SPARK_VERSION: ${{ inputs.iceberg_spark_version }}
+          INPUT_HADOOP_AWS_VERSION: ${{ inputs.hadoop_aws_version }}
+          INPUT_AWS_SDK_V2_VERSION: ${{ inputs.aws_sdk_v2_version }}
+          INPUT_SCALA_VERSION: ${{ inputs.scala_version }}
+          INPUT_JAVA_VERSION: ${{ inputs.java_version }}
+          INPUT_PYTHON_VERSION: ${{ inputs.python_version }}
+          INPUT_IMAGE_VERSION: ${{ inputs.image_version }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          INPUT_PUSH: ${{ inputs.push }}
+          INPUT_TAG_LATEST: ${{ inputs.tag_latest }}
+        run: |
+          set -euo pipefail
+
+          # 1. Load defaults from docker/spark/versions.env
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            [ -z "$line" ] && continue
+            [[ "$line" == \#* ]] && continue
+            [[ "$line" != *=* ]] && continue
+            key="${line%%=*}"
+            val="${line#*=}"
+            val="${val%%#*}"
+            val="${val%"${val##*[![:space:]]}"}"
+            export "$key=$val"
+          done < docker/spark/versions.env
+
+          # 2. Apply optional workflow_dispatch preset
+          case "${INPUT_PRESET:-}" in
+            "3.5")
+              SPARK_VERSION="3.5.3"
+              ICEBERG_VERSION="1.12.0"
+              ICEBERG_SPARK_VERSION="3.5"
+              HADOOP_AWS_VERSION="3.3.4"
+              AWS_SDK_V2_VERSION="2.20.160"
+              SCALA_VERSION="2.13"
+              UBUNTU_CODENAME="jammy"
+              PYTHON_VERSION="3.11"
+              ;;
+            "4.0")
+              SPARK_VERSION="4.0.1"
+              ICEBERG_VERSION="1.12.0"
+              ICEBERG_SPARK_VERSION="4.0"
+              HADOOP_AWS_VERSION="3.4.1"
+              AWS_SDK_V2_VERSION="2.24.6"
+              SCALA_VERSION="2.13"
+              UBUNTU_CODENAME="noble"
+              PYTHON_VERSION="3.11"
+              ;;
+            "4.1")
+              SPARK_VERSION="4.1.4"
+              ICEBERG_VERSION="1.12.0"
+              ICEBERG_SPARK_VERSION="4.1"
+              HADOOP_AWS_VERSION="3.4.2"
+              AWS_SDK_V2_VERSION="2.29.52"
+              SCALA_VERSION="2.13"
+              UBUNTU_CODENAME="noble"
+              PYTHON_VERSION="3.14"
+              ;;
+            "4.2")
+              SPARK_VERSION="4.2.1"
+              ICEBERG_VERSION="1.13.0-dev"
+              ICEBERG_SPARK_VERSION="4.2"
+              ICEBERG_GIT_REF="main"
+              HADOOP_AWS_VERSION="3.5.0"
+              AWS_SDK_V2_VERSION="2.35.4"
+              SCALA_VERSION="2.13"
+              UBUNTU_CODENAME="noble"
+              PYTHON_VERSION="3.14"
+              ;;
+          esac
+
+          # 3. Apply explicit workflow_dispatch overrides
+          [ -n "${INPUT_SPARK_VERSION:-}" ] && SPARK_VERSION="$INPUT_SPARK_VERSION"
+          [ -n "${INPUT_ICEBERG_VERSION:-}" ] && ICEBERG_VERSION="$INPUT_ICEBERG_VERSION"
+          [ -n "${INPUT_ICEBERG_SPARK_VERSION:-}" ] && ICEBERG_SPARK_VERSION="$INPUT_ICEBERG_SPARK_VERSION"
+          [ -n "${INPUT_HADOOP_AWS_VERSION:-}" ] && HADOOP_AWS_VERSION="$INPUT_HADOOP_AWS_VERSION"
+          [ -n "${INPUT_AWS_SDK_V2_VERSION:-}" ] && AWS_SDK_V2_VERSION="$INPUT_AWS_SDK_V2_VERSION"
+          [ -n "${INPUT_SCALA_VERSION:-}" ] && SCALA_VERSION="$INPUT_SCALA_VERSION"
+          [ -n "${INPUT_JAVA_VERSION:-}" ] && JAVA_VERSION="$INPUT_JAVA_VERSION"
+          [ -n "${INPUT_PYTHON_VERSION:-}" ] && PYTHON_VERSION="$INPUT_PYTHON_VERSION"
+
+          SPARK_MAJOR="${SPARK_VERSION%%.*}"
+          SPARK_MAJOR_MINOR="${SPARK_VERSION%.*}"
+          if [ "$SPARK_MAJOR_MINOR" != "$ICEBERG_SPARK_VERSION" ]; then
+            echo "::warning::Spark ${SPARK_VERSION} (${SPARK_MAJOR_MINOR}) requires matching iceberg-spark-runtime-${SPARK_MAJOR_MINOR}_${SCALA_VERSION}; current ICEBERG_SPARK_VERSION=${ICEBERG_SPARK_VERSION} may fail at runtime."
+          fi
+
+          # 4. Determine image version and tags
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          PLATFORMS="${INPUT_PLATFORMS:-linux/amd64}"
+
+          PUSH_ENABLED="true"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${INPUT_PUSH:-true}" = "false" ]; then
+            PUSH_ENABLED="false"
+          fi
+
+          if [ -n "${INPUT_IMAGE_VERSION:-}" ]; then
+            IMAGE_VERSION="$INPUT_IMAGE_VERSION"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            IMAGE_VERSION="${GITHUB_REF_NAME}"
+          else
+            IMAGE_VERSION="${SPARK_IMAGE_VERSION}"
+          fi
+
+          if [ -n "${DOCKER_REGISTRY:-}" ] && [ "${DOCKER_REGISTRY}" != "docker.io" ]; then
+            IMAGE_BASE="${DOCKER_REGISTRY}/${DOCKER_REPOSITORY}"
+          else
+            IMAGE_BASE="${DOCKER_REPOSITORY}"
+          fi
+
+          PRIMARY_TAG="${IMAGE_BASE}:spark-${SPARK_VERSION}-iceberg-${ICEBERG_VERSION}-${IMAGE_VERSION}"
+          SHA_TAG="${IMAGE_BASE}:spark-${SPARK_VERSION}-iceberg-${ICEBERG_VERSION}-${IMAGE_VERSION}-${SHORT_SHA}"
+
+          TAGS=("${PRIMARY_TAG}")
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            if [[ "${GITHUB_REF_NAME}" == spark-* ]]; then
+              TAGS+=("${IMAGE_BASE}:${GITHUB_REF_NAME}")
+            fi
+          else
+            TAGS+=("${SHA_TAG}")
+          fi
+
+          TAGS+=("${IMAGE_BASE}:spark-${SPARK_VERSION}")
+          TAGS+=("${IMAGE_BASE}:spark-${SPARK_MAJOR_MINOR}")
+
+          if [ "${INPUT_TAG_LATEST:-false}" = "true" ]; then
+            TAGS+=("${IMAGE_BASE}:latest")
+          fi
+
+          # Deduplicate tags while preserving order
+          UNIQUE_TAGS=()
+          for t in "${TAGS[@]}"; do
+            seen="false"
+            for u in "${UNIQUE_TAGS[@]+"${UNIQUE_TAGS[@]}"}"; do
+              if [ "$t" = "$u" ]; then
+                seen="true"
+                break
+              fi
+            done
+            [ "$seen" = "false" ] && UNIQUE_TAGS+=("$t")
+          done
+
+          {
+            echo "spark_version=${SPARK_VERSION}"
+            echo "hadoop_version=${HADOOP_VERSION}"
+            echo "scala_version=${SCALA_VERSION}"
+            echo "java_version=${JAVA_VERSION}"
+            echo "ubuntu_codename=${UBUNTU_CODENAME}"
+            echo "python_version=${PYTHON_VERSION}"
+            echo "iceberg_version=${ICEBERG_VERSION}"
+            echo "iceberg_spark_version=${ICEBERG_SPARK_VERSION}"
+            echo "iceberg_git_ref=${ICEBERG_GIT_REF:-main}"
+            echo "hadoop_aws_version=${HADOOP_AWS_VERSION}"
+            echo "aws_sdk_v2_version=${AWS_SDK_V2_VERSION}"
+            echo "postgres_version=${POSTGRES_VERSION}"
+            echo "mssql_jdbc_version=${MSSQL_JDBC_VERSION}"
+            echo "docker_registry=${DOCKER_REGISTRY}"
+            echo "docker_repository=${DOCKER_REPOSITORY}"
+            echo "image_version=${IMAGE_VERSION}"
+            echo "primary_tag=${PRIMARY_TAG}"
+            echo "platforms=${PLATFORMS}"
+            echo "push=${PUSH_ENABLED}"
+            echo "build_date=${BUILD_DATE}"
+            echo "vcs_ref=${SHORT_SHA}"
+            echo "tags<<EOF"
+            printf '%s\n' "${UNIQUE_TAGS[@]}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Spark Image Build Plan"
+            echo "| Component | Version |"
+            echo "| --- | --- |"
+            echo "| Spark | \`${SPARK_VERSION}\` (Hadoop ${HADOOP_VERSION}, Scala ${SCALA_VERSION}) |"
+            echo "| Java / Ubuntu | \`${JAVA_VERSION} (JRE)\` / \`${UBUNTU_CODENAME}\` |"
+            echo "| Python | \`${PYTHON_VERSION}\` |"
+            echo "| Apache Iceberg | \`${ICEBERG_VERSION}\` (\`spark-runtime-${ICEBERG_SPARK_VERSION}_${SCALA_VERSION}\` + REST + \`iceberg-aws-bundle\`) |"
+            echo "| Hadoop AWS / AWS SDK v2 | \`${HADOOP_AWS_VERSION}\` / \`${AWS_SDK_V2_VERSION}\` |"
+            echo "| Image Version | \`${IMAGE_VERSION}\` |"
+            echo "| Platforms | \`${PLATFORMS}\` |"
+            echo "| Push | \`${PUSH_ENABLED}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-test-push:
+    name: Build, Smoke Test & Publish
+    needs: resolve-versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU (for multi-arch builds)
+        if: contains(needs.resolve-versions.outputs.platforms, 'arm64')
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build linux/amd64 image for smoke testing
+        uses: docker/build-push-action@v6
+        with:
+          context: ./docker/spark
+          file: ./docker/spark/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: spark-ci-smoke:local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            SPARK_VERSION=${{ needs.resolve-versions.outputs.spark_version }}
+            HADOOP_VERSION=${{ needs.resolve-versions.outputs.hadoop_version }}
+            SCALA_VERSION=${{ needs.resolve-versions.outputs.scala_version }}
+            JAVA_VERSION=${{ needs.resolve-versions.outputs.java_version }}
+            UBUNTU_CODENAME=${{ needs.resolve-versions.outputs.ubuntu_codename }}
+            PYTHON_VERSION=${{ needs.resolve-versions.outputs.python_version }}
+            ICEBERG_VERSION=${{ needs.resolve-versions.outputs.iceberg_version }}
+            ICEBERG_SPARK_VERSION=${{ needs.resolve-versions.outputs.iceberg_spark_version }}
+            ICEBERG_GIT_REF=${{ needs.resolve-versions.outputs.iceberg_git_ref }}
+            HADOOP_AWS_VERSION=${{ needs.resolve-versions.outputs.hadoop_aws_version }}
+            AWS_SDK_V2_VERSION=${{ needs.resolve-versions.outputs.aws_sdk_v2_version }}
+            POSTGRES_VERSION=${{ needs.resolve-versions.outputs.postgres_version }}
+            MSSQL_JDBC_VERSION=${{ needs.resolve-versions.outputs.mssql_jdbc_version }}
+            IMAGE_VERSION=${{ needs.resolve-versions.outputs.image_version }}
+            VCS_REF=${{ needs.resolve-versions.outputs.vcs_ref }}
+            BUILD_DATE=${{ needs.resolve-versions.outputs.build_date }}
+
+      - name: Run container smoke tests
+        env:
+          EXPECTED_SPARK_VERSION: ${{ needs.resolve-versions.outputs.spark_version }}
+          EXPECTED_PYTHON_VERSION: ${{ needs.resolve-versions.outputs.python_version }}
+          EXPECTED_SCALA_VERSION: ${{ needs.resolve-versions.outputs.scala_version }}
+          EXPECTED_ICEBERG_VERSION: ${{ needs.resolve-versions.outputs.iceberg_version }}
+          EXPECTED_ICEBERG_SPARK_VERSION: ${{ needs.resolve-versions.outputs.iceberg_spark_version }}
+          EXPECTED_HADOOP_AWS_VERSION: ${{ needs.resolve-versions.outputs.hadoop_aws_version }}
+          EXPECTED_AWS_SDK_VERSION: ${{ needs.resolve-versions.outputs.aws_sdk_v2_version }}
+          EXPECTED_POSTGRES_VERSION: ${{ needs.resolve-versions.outputs.postgres_version }}
+          EXPECTED_MSSQL_VERSION: ${{ needs.resolve-versions.outputs.mssql_jdbc_version }}
+        run: |
+          docker run --rm --entrypoint /bin/bash \
+            -e EXPECTED_SPARK_VERSION \
+            -e EXPECTED_PYTHON_VERSION \
+            -e EXPECTED_SCALA_VERSION \
+            -e EXPECTED_ICEBERG_VERSION \
+            -e EXPECTED_ICEBERG_SPARK_VERSION \
+            -e EXPECTED_HADOOP_AWS_VERSION \
+            -e EXPECTED_AWS_SDK_VERSION \
+            -e EXPECTED_POSTGRES_VERSION \
+            -e EXPECTED_MSSQL_VERSION \
+            spark-ci-smoke:local -euo pipefail -c '
+              echo "--- Checking spark-submit version ---"
+              spark-submit --version 2>&1 | tee /tmp/spark_ver.txt
+              grep -q "version ${EXPECTED_SPARK_VERSION}" /tmp/spark_ver.txt
+
+              echo "--- Checking Python, PySpark & Iceberg SparkSession ---"
+              python3 --version | grep -q "Python ${EXPECTED_PYTHON_VERSION}"
+              python3 -c "import pandas, pyarrow, numpy; from pyspark.sql import SparkSession; s = SparkSession.builder.master(\"local[1]\").appName(\"ci-smoke\").config(\"spark.sql.catalog.local\", \"org.apache.iceberg.spark.SparkCatalog\").config(\"spark.sql.catalog.local.type\", \"hadoop\").config(\"spark.sql.catalog.local.warehouse\", \"/tmp/iceberg-wh\").getOrCreate(); s.sql(\"CREATE NAMESPACE IF NOT EXISTS local.db\"); s.sql(\"CREATE TABLE local.db.t (id BIGINT) USING iceberg\"); s.sql(\"INSERT INTO local.db.t VALUES (1), (2)\"); assert s.table(\"local.db.t\").count() == 2; s.stop(); print(\"SparkSession + Iceberg table smoke test passed\")"
+
+              echo "--- Checking bundled Iceberg, S3A, and JDBC JARs ---"
+              for jar in \
+                "/opt/spark/jars/iceberg-spark-runtime-${EXPECTED_ICEBERG_SPARK_VERSION}_${EXPECTED_SCALA_VERSION}-${EXPECTED_ICEBERG_VERSION}.jar" \
+                "/opt/spark/jars/iceberg-aws-bundle-${EXPECTED_ICEBERG_VERSION}.jar" \
+                "/opt/spark/jars/hadoop-aws-${EXPECTED_HADOOP_AWS_VERSION}.jar" \
+                "/opt/spark/jars/bundle-${EXPECTED_AWS_SDK_VERSION}.jar" \
+                "/opt/spark/jars/url-connection-client-${EXPECTED_AWS_SDK_VERSION}.jar" \
+                "/opt/spark/jars/postgresql-${EXPECTED_POSTGRES_VERSION}.jar" \
+                "/opt/spark/jars/mssql-jdbc-${EXPECTED_MSSQL_VERSION}.jar"; do
+                test -s "$jar" || { echo "Missing JAR: $jar"; exit 1; }
+              done
+
+              echo "--- Verifying Delta, UC, and Hive artifacts are removed ---"
+              ! ls /opt/spark/jars/delta-* >/dev/null 2>&1
+              ! ls /opt/spark/jars/unitycatalog-* >/dev/null 2>&1
+              ! ls /opt/spark/jars/spark-hive* >/dev/null 2>&1
+              ! grep -qi "delta\|hive\|unitycatalog" /opt/spark/conf/spark-defaults.conf
+
+              echo "--- Verifying Iceberg REST catalog config, entrypoint, and defaults ---"
+              grep -q "IcebergSparkSessionExtensions" /opt/spark/conf/spark-defaults.conf
+              grep -q "spark.sql.catalog.iceberg.type rest" /opt/spark/conf/spark-defaults.conf
+              test -x /opt/entrypoint.sh
+              test -s /opt/spark/conf/spark-defaults.conf
+              echo "All smoke tests passed!"
+            '
+
+      - name: Verify registry credentials
+        if: needs.resolve-versions.outputs.push == 'true' && needs.resolve-versions.outputs.docker_registry == 'docker.io'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
+            echo "::error::Missing DOCKERHUB_USERNAME or DOCKERHUB_TOKEN repository secret required to push to Docker Hub."
+            exit 1
+          fi
+
+      - name: Log in to Docker Hub
+        if: needs.resolve-versions.outputs.push == 'true' && needs.resolve-versions.outputs.docker_registry == 'docker.io'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to GHCR
+        if: needs.resolve-versions.outputs.push == 'true' && needs.resolve-versions.outputs.docker_registry == 'ghcr.io'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push versioned Spark image
+        id: push
+        if: needs.resolve-versions.outputs.push == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./docker/spark
+          file: ./docker/spark/Dockerfile
+          platforms: ${{ needs.resolve-versions.outputs.platforms }}
+          push: true
+          tags: ${{ needs.resolve-versions.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            SPARK_VERSION=${{ needs.resolve-versions.outputs.spark_version }}
+            HADOOP_VERSION=${{ needs.resolve-versions.outputs.hadoop_version }}
+            SCALA_VERSION=${{ needs.resolve-versions.outputs.scala_version }}
+            JAVA_VERSION=${{ needs.resolve-versions.outputs.java_version }}
+            UBUNTU_CODENAME=${{ needs.resolve-versions.outputs.ubuntu_codename }}
+            PYTHON_VERSION=${{ needs.resolve-versions.outputs.python_version }}
+            ICEBERG_VERSION=${{ needs.resolve-versions.outputs.iceberg_version }}
+            ICEBERG_SPARK_VERSION=${{ needs.resolve-versions.outputs.iceberg_spark_version }}
+            ICEBERG_GIT_REF=${{ needs.resolve-versions.outputs.iceberg_git_ref }}
+            HADOOP_AWS_VERSION=${{ needs.resolve-versions.outputs.hadoop_aws_version }}
+            AWS_SDK_V2_VERSION=${{ needs.resolve-versions.outputs.aws_sdk_v2_version }}
+            POSTGRES_VERSION=${{ needs.resolve-versions.outputs.postgres_version }}
+            MSSQL_JDBC_VERSION=${{ needs.resolve-versions.outputs.mssql_jdbc_version }}
+            IMAGE_VERSION=${{ needs.resolve-versions.outputs.image_version }}
+            VCS_REF=${{ needs.resolve-versions.outputs.vcs_ref }}
+            BUILD_DATE=${{ needs.resolve-versions.outputs.build_date }}
+
+      - name: Write publish summary
+        if: needs.resolve-versions.outputs.push == 'true'
+        env:
+          ALL_TAGS: ${{ needs.resolve-versions.outputs.tags }}
+        run: |
+          {
+            echo "### Published Spark Image"
+            echo "- **Primary Image:** \`${{ needs.resolve-versions.outputs.primary_tag }}\`"
+            echo "- **Digest:** \`${{ steps.push.outputs.digest }}\`"
+            echo "- **All Tags:**"
+            while IFS= read -r tag; do
+              [ -n "$tag" ] && echo "  - \`${tag}\`"
+            done <<< "$ALL_TAGS"
+            echo ""
+            echo '```dotenv'
+            echo "SPARK_VERSION=${{ needs.resolve-versions.outputs.spark_version }}"
+            echo "ICEBERG_VERSION=${{ needs.resolve-versions.outputs.iceberg_version }}"
+            echo "SPARK_IMAGE_VERSION=${{ needs.resolve-versions.outputs.image_version }}"
+            echo "SPARK_IMAGE=${{ needs.resolve-versions.outputs.primary_tag }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

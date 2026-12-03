@@ -1,0 +1,135 @@
+name: Validate & Test Spark Image (PR)
+
+on:
+  pull_request:
+    branches:
+      - main
+      - beta-2.0
+    paths:
+      - "docker/spark/**"
+      - ".github/workflows/**"
+
+concurrency:
+  group: spark-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-dry-run:
+    name: Lint Dockerfile & Build Script
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run ShellCheck on build.sh
+        run: shellcheck docker/spark/build.sh
+
+      - name: Lint Dockerfile with Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: docker/spark/Dockerfile
+          failure-threshold: error
+
+      - name: Test build.sh version resolution and dry-run
+        run: |
+          bash -n docker/spark/build.sh
+          ./docker/spark/build.sh --dry-run --no-push --ignore-dotenv
+          ./docker/spark/build.sh --preset 4.1 --image-version pr-test --dry-run --no-push --tag-aliases
+          ./docker/spark/build.sh --preset 3.5 --image-version pr-test --dry-run --no-push
+
+  build-and-smoke-test:
+    name: Build & Smoke Test Spark Image
+    needs: lint-and-dry-run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Load version manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            [ -z "$line" ] && continue
+            [[ "$line" == \#* ]] && continue
+            [[ "$line" != *=* ]] && continue
+            echo "$line" >> "$GITHUB_OUTPUT"
+          done < docker/spark/versions.env
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Spark image locally (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./docker/spark
+          file: ./docker/spark/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: spark-pr-test:local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            SPARK_VERSION=${{ steps.manifest.outputs.SPARK_VERSION }}
+            HADOOP_VERSION=${{ steps.manifest.outputs.HADOOP_VERSION }}
+            SCALA_VERSION=${{ steps.manifest.outputs.SCALA_VERSION }}
+            JAVA_VERSION=${{ steps.manifest.outputs.JAVA_VERSION }}
+            UBUNTU_CODENAME=${{ steps.manifest.outputs.UBUNTU_CODENAME }}
+            PYTHON_VERSION=${{ steps.manifest.outputs.PYTHON_VERSION }}
+            ICEBERG_VERSION=${{ steps.manifest.outputs.ICEBERG_VERSION }}
+            ICEBERG_SPARK_VERSION=${{ steps.manifest.outputs.ICEBERG_SPARK_VERSION }}
+            ICEBERG_GIT_REF=${{ steps.manifest.outputs.ICEBERG_GIT_REF }}
+            HADOOP_AWS_VERSION=${{ steps.manifest.outputs.HADOOP_AWS_VERSION }}
+            AWS_SDK_V2_VERSION=${{ steps.manifest.outputs.AWS_SDK_V2_VERSION }}
+            POSTGRES_VERSION=${{ steps.manifest.outputs.POSTGRES_VERSION }}
+            MSSQL_JDBC_VERSION=${{ steps.manifest.outputs.MSSQL_JDBC_VERSION }}
+            IMAGE_VERSION=pr-${{ github.event.pull_request.number }}
+            VCS_REF=${{ github.sha }}
+
+      - name: Run container smoke tests
+        env:
+          EXPECTED_SPARK_VERSION: ${{ steps.manifest.outputs.SPARK_VERSION }}
+          EXPECTED_PYTHON_VERSION: ${{ steps.manifest.outputs.PYTHON_VERSION }}
+          EXPECTED_SCALA_VERSION: ${{ steps.manifest.outputs.SCALA_VERSION }}
+          EXPECTED_ICEBERG_VERSION: ${{ steps.manifest.outputs.ICEBERG_VERSION }}
+          EXPECTED_ICEBERG_SPARK_VERSION: ${{ steps.manifest.outputs.ICEBERG_SPARK_VERSION }}
+          EXPECTED_HADOOP_AWS_VERSION: ${{ steps.manifest.outputs.HADOOP_AWS_VERSION }}
+          EXPECTED_AWS_SDK_VERSION: ${{ steps.manifest.outputs.AWS_SDK_V2_VERSION }}
+          EXPECTED_POSTGRES_VERSION: ${{ steps.manifest.outputs.POSTGRES_VERSION }}
+          EXPECTED_MSSQL_VERSION: ${{ steps.manifest.outputs.MSSQL_JDBC_VERSION }}
+        run: |
+          docker run --rm --entrypoint /bin/bash \
+            -e EXPECTED_SPARK_VERSION \
+            -e EXPECTED_PYTHON_VERSION \
+            -e EXPECTED_SCALA_VERSION \
+            -e EXPECTED_ICEBERG_VERSION \
+            -e EXPECTED_ICEBERG_SPARK_VERSION \
+            -e EXPECTED_HADOOP_AWS_VERSION \
+            -e EXPECTED_AWS_SDK_VERSION \
+            -e EXPECTED_POSTGRES_VERSION \
+            -e EXPECTED_MSSQL_VERSION \
+            spark-pr-test:local -euo pipefail -c '
+              spark-submit --version 2>&1 | grep -q "version ${EXPECTED_SPARK_VERSION}"
+              python3 --version | grep -q "Python ${EXPECTED_PYTHON_VERSION}"
+              python3 -c "import pandas, pyarrow, numpy; from pyspark.sql import SparkSession; s = SparkSession.builder.master(\"local[1]\").appName(\"pr-smoke\").config(\"spark.sql.catalog.local\", \"org.apache.iceberg.spark.SparkCatalog\").config(\"spark.sql.catalog.local.type\", \"hadoop\").config(\"spark.sql.catalog.local.warehouse\", \"/tmp/iceberg-wh\").getOrCreate(); s.sql(\"CREATE NAMESPACE IF NOT EXISTS local.db\"); s.sql(\"CREATE TABLE local.db.t (id BIGINT) USING iceberg\"); s.sql(\"INSERT INTO local.db.t VALUES (1), (2)\"); assert s.table(\"local.db.t\").count() == 2; s.stop()"
+              test -s "/opt/spark/jars/iceberg-spark-runtime-${EXPECTED_ICEBERG_SPARK_VERSION}_${EXPECTED_SCALA_VERSION}-${EXPECTED_ICEBERG_VERSION}.jar"
+              test -s "/opt/spark/jars/iceberg-aws-bundle-${EXPECTED_ICEBERG_VERSION}.jar"
+              test -s "/opt/spark/jars/hadoop-aws-${EXPECTED_HADOOP_AWS_VERSION}.jar"
+              test -s "/opt/spark/jars/bundle-${EXPECTED_AWS_SDK_VERSION}.jar"
+              test -s "/opt/spark/jars/postgresql-${EXPECTED_POSTGRES_VERSION}.jar"
+              test -s "/opt/spark/jars/mssql-jdbc-${EXPECTED_MSSQL_VERSION}.jar"
+              ! ls /opt/spark/jars/delta-* >/dev/null 2>&1
+              ! ls /opt/spark/jars/unitycatalog-* >/dev/null 2>&1
+              ! ls /opt/spark/jars/spark-hive* >/dev/null 2>&1
+              ! grep -qi "delta\|hive\|unitycatalog" /opt/spark/conf/spark-defaults.conf
+              grep -q "IcebergSparkSessionExtensions" /opt/spark/conf/spark-defaults.conf
+              grep -q "spark.sql.catalog.iceberg.type rest" /opt/spark/conf/spark-defaults.conf
+              test -x /opt/entrypoint.sh
+              test -s /opt/spark/conf/spark-defaults.conf
+              echo "PR smoke test passed for Spark ${EXPECTED_SPARK_VERSION}"
+            '
