@@ -195,9 +195,17 @@ COPY --from=builder /opt/spark /opt/spark
 
 WORKDIR /opt/spark
 
-# Set official Spark K8s entrypoint and baseline spark-defaults.conf (Iceberg REST + S3FileIO + S3A integer timeouts)
-RUN cp "${SPARK_HOME}/kubernetes/dockerfiles/spark/entrypoint.sh" /opt/entrypoint.sh && \
-    chmod +x /opt/entrypoint.sh && \
+# Register bundled PySpark/Py4J in Python site-packages, set K8s entrypoint, and write spark-defaults.conf
+RUN set -eux; \
+    SITE_DIR="$(/usr/local/bin/python3 -c 'import site; print(site.getsitepackages()[0])')"; \
+    { \
+        printf '%s\n' "${SPARK_HOME}/python"; \
+        for z in "${SPARK_HOME}/python/lib/"*.zip; do \
+            [ -e "$z" ] && printf '%s\n' "$z"; \
+        done; \
+    } > "${SITE_DIR}/spark.pth"; \
+    cp "${SPARK_HOME}/kubernetes/dockerfiles/spark/entrypoint.sh" /opt/entrypoint.sh; \
+    chmod +x /opt/entrypoint.sh; \
     printf '%s\n' \
         'spark.network.timeout 120' \
         'spark.files.fetchTimeout 60' \
