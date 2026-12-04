@@ -66,7 +66,10 @@ logs:
 config:
   core:
     load_examples: "False"
-    parallelism: 64
+    # LocalExecutor keeps one worker process (~25 MB each, in the scheduler pod) per parallelism slot;
+    # 64 filled the 2Gi scheduler and the kernel killed running tasks (2026-12-04). The node runs
+    # at most ~4 Spark jobs at once (quota spark-jobs), so 16 slots is plenty.
+    parallelism: 16
     max_active_runs_per_dag: 20
     max_active_tasks_per_dag: 20
   database:
@@ -76,8 +79,9 @@ config:
 scheduler:
   replicas: 1
   resources:
-    requests: {cpu: 500m, memory: 1Gi}
-    limits: {cpu: "2", memory: 2Gi}
+    # LocalExecutor: every running task is a Python process in this pod (~230 MB each while it runs)
+    requests: {cpu: 500m, memory: 1536Mi}
+    limits: {cpu: "2", memory: 3Gi}
   logGroomerSidecar:
     retentionDays: 30
     resources:

@@ -1,0 +1,162 @@
+# Kubernetes RBAC + network rules for production Spark (least privilege).
+#
+# Namespace spark:
+#   spark-driver    Spark Connect server: may only manage its executor pods (+ their ConfigMaps)
+#   spark-executor  executors: no Kubernetes API access (no token)
+#   spark-history   History Server: no Kubernetes API access (no token)
+# Namespace spark-jobs:
+#   spark-driver    driver pod of each Airflow job: may only manage its executor pods (+ ConfigMaps)
+#   spark-executor  executors: no Kubernetes API access (no token)
+#   airflow-scheduler (namespace airflow; LocalExecutor, tasks run in the scheduler pod) may start,
+#                   follow and delete the driver pods here (KubernetesPodOperator), nothing else.
+# Nothing has rights on Secrets; no cluster-wide rights.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: spark-driver, namespace: spark}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: spark-executor, namespace: spark}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: spark-history, namespace: spark}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: spark-driver, namespace: spark-jobs}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: spark-executor, namespace: spark-jobs}
+automountServiceAccountToken: false
+---
+# Same rules for the driver in both namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: spark-driver, namespace: spark}
+rules:
+  # Executors: the driver creates, watches and removes them (dynamic allocation).
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete", "deletecollection"]
+  # Executor conf ConfigMaps (spark-exec-*-conf-map), created and removed with the executors.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "get", "list", "watch", "delete", "deletecollection"]
+  # Spark's shutdown cleanup deletes the app's Services/PVCs by label (none exist in client mode,
+  # but without this it logs a 403 on every stop). Delete-by-label only.
+  - apiGroups: [""]
+    resources: ["services", "persistentvolumeclaims"]
+    verbs: ["deletecollection"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: spark-driver, namespace: spark-jobs}
+rules:
+  # Executors: the driver creates, watches and removes them (dynamic allocation).
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete", "deletecollection"]
+  # Executor conf ConfigMaps (spark-exec-*-conf-map), created and removed with the executors.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create", "get", "list", "watch", "delete", "deletecollection"]
+  # Spark's shutdown cleanup deletes the app's Services/PVCs by label (none exist in client mode,
+  # but without this it logs a 403 on every stop). Delete-by-label only.
+  - apiGroups: [""]
+    resources: ["services", "persistentvolumeclaims"]
+    verbs: ["deletecollection"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: spark-driver, namespace: spark}
+subjects: [{kind: ServiceAccount, name: spark-driver, namespace: spark}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: spark-driver}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: spark-driver, namespace: spark-jobs}
+subjects: [{kind: ServiceAccount, name: spark-driver, namespace: spark-jobs}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: spark-driver}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: airflow-spark-launcher, namespace: spark-jobs}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: airflow-spark-launcher, namespace: spark-jobs}
+subjects: [{kind: ServiceAccount, name: airflow-scheduler, namespace: airflow}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: airflow-spark-launcher}
+---
+# ---------------- Network: default deny for incoming traffic, then allow only what is used ----------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: spark}
+spec: {podSelector: {}, policyTypes: ["Ingress"]}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: spark-jobs}
+spec: {podSelector: {}, policyTypes: ["Ingress"]}
+---
+# Driver <-> executors (block manager, RPC), smoke-test client: inside the namespace only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-same-namespace, namespace: spark}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress: [{from: [{podSelector: {}}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-same-namespace, namespace: spark-jobs}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress: [{from: [{podSelector: {}}]}]
+---
+# Spark Connect gRPC (15002) from any namespace (incl. Traefik for spark-connect.<domain>): every
+# client must present the token in secret spark/spark-connect-token.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-spark-connect-clients, namespace: spark}
+spec:
+  podSelector:
+    matchLabels: {app: spark-connect}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from: [{namespaceSelector: {}}]
+      ports: [{protocol: TCP, port: 15002}]
+---
+# Web UIs only through Traefik (admin IP + login page): Spark UI 4040, History 18080, login 4180.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-ui-from-traefik, namespace: spark}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports:
+        - {protocol: TCP, port: 4040}
+        - {protocol: TCP, port: 18080}
+        - {protocol: TCP, port: 4180}

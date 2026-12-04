@@ -8,20 +8,12 @@ resources:
   # git-sync mirrors the DAG repo to MinIO s3a://dags/ and the shared PVC (Spark reads scripts from both)
   - airflow-git-sync.yaml
 
-  - spark-history-server.yaml
-
-  - spark-ui-service.yaml
-  - spark-connect-server.yaml
-  - spark-connect-ingress.yaml
+  # Spark 4.2.1 is deployed by deploy-spark.sh (namespaces spark + spark-jobs); the old Spark 4.0.1
+  # manifests (default namespace, spark-operator) are in archive/spark-4.0.1/
   # StarRocks is deployed by Helm + operator (deploy-starrocks.sh)
-  # Generated Helm Charts
-  - charts/gen/spark-operator.yaml
   # Superset is deployed by the Superset operator (deploy-superset.sh)
 
 configMapGenerator:
-  - name: spark-config
-    files:
-      - configs/spark-defaults.conf
   - name: hive-config
     files:
       - configs/hive-site.xml

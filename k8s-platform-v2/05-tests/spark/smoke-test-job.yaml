@@ -1,0 +1,50 @@
+# Runs tests/smoke_test.py in-cluster as a Spark Connect client (same image = same pyspark 4.2.1).
+# Created by tests/run-smoke-test.sh, which loads the script into ConfigMap smoke-test-script.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: smoke-test
+  namespace: spark
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: client
+          image: subhodeep2022/spark-bigdata:spark-4.2.1-iceberg-1.13.0-dev-v1
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              # The image ships pyspark-client but not its gRPC dependencies.
+              python3 -m pip install -q --target /tmp/deps \
+                grpcio grpcio-status googleapis-common-protos zstandard pyyaml 2>&1 | tail -2
+              PYTHONPATH=/tmp/deps python3 -u /scripts/smoke_test.py
+          env:
+            - name: CATALOG
+              value: "${CATALOG}"
+            - name: SPARK_REMOTE
+              value: sc://spark-connect.spark.svc.cluster.local:15002
+            - name: SPARK_CONNECT_TOKEN
+              valueFrom: {secretKeyRef: {name: spark-connect-token, key: token}}
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+      volumes:
+        - name: script
+          configMap:
+            name: smoke-test-script

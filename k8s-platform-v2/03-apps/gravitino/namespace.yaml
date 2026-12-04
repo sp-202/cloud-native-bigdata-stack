@@ -1,0 +1,33 @@
+# Namespace for Apache Gravitino (lakehouse catalog: Iceberg REST + web UI). Its state lives in the prod
+# Postgres and MinIO (own role/DBs/bucket, 02-database/gravitino-*.sh). Deploy: 03-apps/deploy-gravitino.sh
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gravitino
+  labels:
+    purpose: gravitino-test
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: gravitino-test-quota
+  namespace: gravitino
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.cpu: "4"
+    limits.memory: 6Gi
+    persistentvolumeclaims: "2"
+    requests.storage: 10Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: gravitino
+spec:
+  limits:
+    - type: Container
+      default: {cpu: 500m, memory: 512Mi}
+      defaultRequest: {cpu: 100m, memory: 256Mi}

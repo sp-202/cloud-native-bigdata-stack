@@ -1,0 +1,108 @@
+# Helm values for Apache Gravitino (official chart, apache/gravitino dev/charts/gravitino at a pinned
+# main-branch commit, see ../deploy-gravitino.sh) with image apache/gravitino:1.3.1, the latest release.
+# The released OCI chart (gravitino-helm 1.3.11) cannot create the schema in an external Postgres;
+# main's chart can (postgresql.init), so main is used.
+#
+# Gravitino server (with its built-in web UI) on 8090, Iceberg REST service (auxiliary mode) on 9001.
+image:
+  registry: docker.io
+  repository: apache/gravitino
+  tag: 1.3.1
+  pullPolicy: IfNotPresent
+
+# --- Entity store: the PROD Postgres (default/postgres, own role + DBs, 02-database/gravitino-postgres.sh), not the chart's Bitnami subcharts ---
+mysql:
+  enabled: false
+postgresql:
+  enabled: false
+  # Used only for the chart's schema-init container: plain postgres image (psql), not Bitnami.
+  image:
+    registry: docker.io
+    repository: library/postgres
+    tag: "17.12"
+  auth:
+    username: gravitino
+    database: gravitino
+  init:
+    # The chart's schema SQL is not idempotent (fails on "index already exists" at the second pod
+    # start), so it runs only on first install: deploy-gravitino.sh sets this to true when DB
+    # gravitino has no tables yet.
+    enabled: false
+    existingSecret: gravitino-db
+    existingSecretPasswordKey: password
+
+entity:
+  store: relational
+  relationalBackend: JDBCBackend
+  jdbcUrl: jdbc:postgresql://postgres.default.svc.cluster.local:5432/gravitino
+  jdbcDriver: org.postgresql.Driver
+  jdbcUser: gravitino
+  jdbcPassword: __GRAVITINO_DB_PASSWORD__    # placeholder, filled from a Secret by initScript
+
+# --- Iceberg REST service (what Spark talks to) ---
+# dynamic-config-provider: the REST catalog IS the Gravitino catalog lakehouse (metalake lakehouse, setup-catalog.sh),
+# so the UI, access control and Spark all see the same catalog. Required when authorization is on.
+# Its JDBC backend (prod Postgres DB gravitino_iceberg), warehouse (prod MinIO bucket
+# gravitino-warehouse) and S3 credential vending (s3-token, MinIO STS) are catalog properties.
+auxService:
+  names: iceberg-rest
+icebergRest:
+  classpath: "iceberg-rest-server/libs, iceberg-rest-server/conf"
+  host: 0.0.0.0
+  httpPort: 9001
+  catalogConfigProvider: dynamic-config-provider
+  dynamicConfigProvider:
+    uri: http://127.0.0.1:8090
+    metalake: lakehouse
+    defaultCatalogName: lakehouse
+
+# The REST service reads the catalog from the Gravitino server as this (service admin) user.
+additionalConfigItems:
+  gravitino.iceberg-rest.gravitino-auth-type: simple
+  gravitino.iceberg-rest.gravitino-simple.user-name: admin
+
+# simple authenticator: the user name comes from the Authorization header. The UI is behind Traefik
+# (admin IP + password, ingress.sh); the Iceberg REST port stays cluster-internal.
+authenticators: simple
+
+# Gravitino access control: users, roles and privileges per metalake/catalog/schema/table.
+# Service admin "admin" = the UI login (Traefik basicAuth passes the header through). Only a service
+# admin can create metalakes; setup-catalog.sh creates metalake lakehouse as admin, so admin owns it.
+# Other people get a Gravitino user + role in that metalake (see README).
+authorization:
+  enable: true
+  serviceAdmins: admin
+
+# Own service account without a Kubernetes API token (gravitino/rbac.yaml).
+serviceAccountName: gravitino
+
+# The chart renders gravitino.conf (with the values above) into a ConfigMap. Secrets stay out of it:
+# the DB password placeholder is replaced at start from env (Secret gravitino-conf-secrets via
+# envFrom). setup-catalog.sh reads the same env inside the pod.
+envFrom:
+  - secretRef:
+      name: gravitino-conf-secrets
+initScript: |
+  cp /tmp/conf/* ${GRAVITINO_HOME}/conf
+  sed -i \
+    -e "s|__GRAVITINO_DB_PASSWORD__|${GRAVITINO_DB_PASSWORD}|g" \
+    ${GRAVITINO_HOME}/conf/gravitino.conf
+  # The image's entrypoint links the Postgres driver into libs/ only; the Iceberg REST service's
+  # JDBC catalog backend loads from iceberg-rest-server/libs.
+  ln -sf ${GRAVITINO_HOME}/jdbc-drivers/postgresql-*.jar ${GRAVITINO_HOME}/iceberg-rest-server/libs/
+  echo "Start the Gravitino Server"
+  exec /bin/bash ${GRAVITINO_HOME}/docker/docker-entrypoint.sh
+
+env:
+  - name: GRAVITINO_MEM
+    value: "-Xms512m -Xmx1024m -XX:MaxMetaspaceSize=384m"
+resources:
+  requests: {cpu: 300m, memory: 1280Mi}
+  limits: {cpu: 1500m, memory: 1792Mi}
+initResources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: 300m, memory: 256Mi}
+
+# ingress.sh owns the ingress (Traefik, admin IP + password).
+ingress:
+  enabled: false

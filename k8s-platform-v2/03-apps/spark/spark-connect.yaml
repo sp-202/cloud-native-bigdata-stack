@@ -1,0 +1,134 @@
+# Production Spark Connect server (namespace spark): Spark 4.2.1 + Iceberg 1.13.0-dev, catalog
+# "lakehouse" over Gravitino's Iceberg REST API (03-apps/gravitino). Table data in prod MinIO bucket
+# gravitino-warehouse with credentials vended by Gravitino per table (no S3 keys in Spark).
+# Replaced default/spark-connect-server (Spark 4.0.1) on 2026-12-04.
+#
+# Executor rules = the old Connect server's: 0 executors when idle, at most 1 (2 cores, 6Gi: 5g heap
+# + 1g overhead; 1 core requested), started when a query needs one, released 120 s after its last task
+# (300 s if it caches data). Shuffle partitions 4 (AQE coalesces).
+#
+# Settings: ConfigMap spark-defaults (spark-defaults.conf + executor-pod-template.yaml, deploy-spark.sh).
+# Clients:  in-cluster sc://spark-connect.spark.svc.cluster.local:15002/;token=<secret spark/spark-connect-token>
+#           outside  sc://spark-connect.172.30.1.145.sslip.io:443/;use_ssl=true;token=...  (ui-ingress.sh)
+# Deploy:   ./deploy-spark.sh connect   (delete, then apply)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark-connect
+  namespace: spark
+  labels:
+    app: spark-connect
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate   # single node: never run two drivers side by side
+  selector:
+    matchLabels:
+      app: spark-connect
+  template:
+    metadata:
+      labels:
+        app: spark-connect
+        spark-role: driver
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /metrics/prometheus
+        prometheus.io/port: "4040"
+    spec:
+      serviceAccountName: spark-driver
+      # Non-root (uid 1000 = user ubuntu in the image; Hadoop needs a passwd entry), hardened.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: spark-connect
+          image: subhodeep2022/spark-bigdata:spark-4.2.1-iceberg-1.13.0-dev-v1
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            capabilities: {drop: ["ALL"]}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              exec /opt/spark/bin/spark-submit \
+                --class org.apache.spark.sql.connect.service.SparkConnectServer \
+                --conf spark.kubernetes.namespace=spark \
+                --conf spark.driver.host=$POD_IP \
+                --conf spark.kubernetes.driver.pod.name=$POD_NAME \
+                --conf spark.kubernetes.executor.podNamePrefix=spark-connect \
+                --conf spark.kubernetes.executor.podTemplateFile=/opt/spark/conf/executor-pod-template.yaml \
+                --conf spark.jars.ivy=/tmp/.ivy2 \
+                --conf spark.dynamicAllocation.minExecutors=0 \
+                --conf spark.dynamicAllocation.initialExecutors=0 \
+                --conf spark.dynamicAllocation.maxExecutors=1 \
+                --conf spark.dynamicAllocation.executorIdleTimeout=120s \
+                --conf spark.dynamicAllocation.shuffleTracking.timeout=120s \
+                --conf spark.dynamicAllocation.cachedExecutorIdleTimeout=300s \
+                --conf spark.executor.cores=2 \
+                --conf spark.kubernetes.executor.request.cores=1 \
+                --conf spark.kubernetes.executor.limit.cores=2 \
+                --conf spark.executor.memory=5g \
+                --conf spark.executor.memoryOverhead=1g \
+                --conf spark.sql.shuffle.partitions=4 \
+                --conf spark.connect.authenticate.token=$SPARK_CONNECT_AUTHENTICATE_TOKEN \
+                --conf spark.hadoop.fs.s3a.bucket.spark-event-logs.access.key=$EVENTLOG_S3_ACCESS_KEY \
+                --conf spark.hadoop.fs.s3a.bucket.spark-event-logs.secret.key=$EVENTLOG_S3_SECRET_KEY \
+                spark-internal
+          env:
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: SPARK_CONNECT_AUTHENTICATE_TOKEN
+              valueFrom: {secretKeyRef: {name: spark-connect-token, key: token}}
+            - name: EVENTLOG_S3_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: spark-event-logs-s3, key: accessKey}}
+            - name: EVENTLOG_S3_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: spark-event-logs-s3, key: secretKey}}
+          ports:
+            - {containerPort: 15002, name: spark-connect}
+            - {containerPort: 4040, name: spark-ui}
+          # No readinessProbe on 15002: at startup the driver waits for its own pod to be Ready
+          # before creating executors, and 15002 only opens after that. Liveness restarts a dead server.
+          livenessProbe:
+            tcpSocket: {port: 15002}
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {cpu: "2", memory: 2200Mi}
+          volumeMounts:
+            - {name: spark-defaults, mountPath: /opt/spark/conf/spark-defaults.conf, subPath: spark-defaults.conf, readOnly: true}
+            - {name: spark-defaults, mountPath: /opt/spark/conf/executor-pod-template.yaml, subPath: executor-pod-template.yaml, readOnly: true}
+      volumes:
+        - name: spark-defaults
+          configMap: {name: spark-defaults}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-connect
+  namespace: spark
+spec:
+  selector: {app: spark-connect, spark-role: driver}
+  ports:
+    - {name: spark-connect, port: 15002, targetPort: 15002}
+    - {name: spark-ui, port: 4040, targetPort: 4040}
+---
+# gRPC endpoint for Traefik (spark-connect.<domain>, ui-ingress.sh): h2c to the server.
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-connect-grpc
+  namespace: spark
+  annotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: h2c
+spec:
+  selector: {app: spark-connect, spark-role: driver}
+  ports:
+    - {name: grpc, port: 15002, targetPort: 15002}

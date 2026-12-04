@@ -1,0 +1,85 @@
+# Production Spark History Server (namespace spark; replaced default/spark-history-server on
+# 2026-12-04). Reads the event logs that the Connect server (namespace spark) and every Airflow job
+# (namespace spark-jobs) write to s3a://spark-event-logs/ on the prod MinIO (own bucket and user).
+# UI: https://spark-history.<domain> (ui-ingress.sh, admin IP + login). No Kubernetes API access.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark-history
+  namespace: spark
+  labels:
+    app: spark-history
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: spark-history
+  template:
+    metadata:
+      labels:
+        app: spark-history
+    spec:
+      serviceAccountName: spark-history   # no API token (rbac.yaml)
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000          # user ubuntu in the image
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: history
+          image: subhodeep2022/spark-bigdata:spark-4.2.1-iceberg-1.13.0-dev-v1
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            capabilities: {drop: ["ALL"]}
+          command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+          env:
+            # Spark copies AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY into fs.s3a.*
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: spark-event-logs-s3, key: accessKey}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: spark-event-logs-s3, key: secretKey}}
+            - name: SPARK_DAEMON_MEMORY
+              value: "768m"
+            - name: SPARK_HISTORY_OPTS
+              value: >-
+                -Dspark.history.fs.logDirectory=s3a://spark-event-logs/
+                -Dspark.hadoop.fs.s3a.endpoint=http://minio.default.svc.cluster.local:9000
+                -Dspark.hadoop.fs.s3a.path.style.access=true
+                -Dspark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem
+                -Dspark.history.fs.update.interval=10s
+                -Dspark.history.retainedApplications=50
+                -Dspark.history.fs.cleaner.enabled=true
+                -Dspark.history.fs.cleaner.maxAge=14d
+          ports:
+            - containerPort: 18080
+              name: http
+          readinessProbe:
+            httpGet: {path: /, port: 18080}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: 18080}
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {cpu: "1", memory: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-history
+  namespace: spark
+spec:
+  selector:
+    app: spark-history
+  ports:
+    - name: http
+      port: 18080
+      targetPort: 18080

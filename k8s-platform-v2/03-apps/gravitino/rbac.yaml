@@ -1,0 +1,64 @@
+# Kubernetes RBAC + network rules for namespace gravitino (least privilege).
+#
+# Service account gravitino: Gravitino needs no Kubernetes API access, so no Role and no token.
+# Network: default deny for incoming traffic, then
+#   8090 (web UI + REST API)  only from Traefik, which enforces admin IP + password. Gravitino's
+#                             "simple" authenticator trusts the user name in the Authorization
+#                             header, so nothing else may reach this port.
+#   9001 (Iceberg REST)       only from namespaces spark (Connect server), spark-jobs (Airflow jobs)
+#                             and starrocks (read-only).
+#                             Add namespaces here when workloads are migrated.
+# Gravitino's own access control (users, roles, privileges) is enabled in values.yaml.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gravitino
+  namespace: gravitino
+automountServiceAccountToken: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: gravitino
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ui-from-traefik
+  namespace: gravitino
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports:
+        - {protocol: TCP, port: 8090}
+        - {protocol: TCP, port: 4180}   # login page (oauth2-proxy)
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-iceberg-rest-clients
+  namespace: gravitino
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: spark}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: spark-jobs}
+        # StarRocks reads the same tables (read-only Gravitino user starrocks).
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: starrocks}
+      ports:
+        - {protocol: TCP, port: 9001}

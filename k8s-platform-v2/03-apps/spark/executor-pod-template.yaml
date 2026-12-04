@@ -1,0 +1,18 @@
+# Pod template for every executor (spark.kubernetes.executor.podTemplateFile, set by the Connect server
+# and by the Airflow job template): non-root (uid 1000 = user ubuntu in the image; Hadoop needs a
+# passwd entry), no privilege escalation, no Linux capabilities, seccomp RuntimeDefault.
+apiVersion: v1
+kind: Pod
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000      # user ubuntu in the image (Hadoop needs a passwd entry)
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: spark-executor
+      securityContext:
+        allowPrivilegeEscalation: false
+        privileged: false
+        capabilities: {drop: ["ALL"]}

@@ -79,5 +79,10 @@ helm upgrade --install airflow apache-airflow/airflow \
     -f "$SCRIPT_DIR/airflow/values.yaml" \
     --wait --timeout 15m
 
+# Pool for the Spark jobs (airflow-dags: dags/lakehouse_spark.py): keeps them inside the spark-jobs
+# quota (03-apps/spark/namespace.yaml); small job 1 slot, inventory 4. Idempotent.
+kubectl -n "$NAMESPACE" exec airflow-scheduler-0 -c scheduler -- \
+    airflow pools set spark_jobs 6 "Spark jobs in namespace spark-jobs: small job 1 slot, inventory 4 (quota 10 CPU / 24Gi)" >/dev/null
+
 kubectl -n "$NAMESPACE" get pods
 echo "✅ Airflow 3 deployed. UI: kubectl -n $NAMESPACE port-forward svc/airflow-api-server 8080:8080"

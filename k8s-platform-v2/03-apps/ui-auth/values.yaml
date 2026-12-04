@@ -1,0 +1,48 @@
+# oauth2-proxy (official chart oauth2-proxy/oauth2-proxy) as the login page in front of the
+# Gravitino UI, Spark UI and Spark History Server. Traefik asks it on every request (forwardAuth);
+# it shows a login form (htpasswd, bcrypt) and then keeps a session cookie for *.172.30.1.145.sslip.io,
+# so one login covers all three UIs. It does not touch the Authorization header, so Gravitino's
+# own login (user name -> Gravitino access control) works behind it.
+# One release per namespace (gravitino, spark-test): Traefik only routes to services in the
+# ingress's namespace. All releases share the cookie secret, so the session is shared.
+# Installed by install.sh. No identity provider: the "google" provider is a placeholder that is
+# never shown (custom sign-in page, sign_in.html).
+config:
+  existingSecret: ui-auth            # client-id, client-secret (placeholders), cookie-secret
+  emailDomains: ["*"]
+  upstreams: ["static://202"]        # forwardAuth mode: answer 202 when the session is valid
+
+htpasswdFile:
+  enabled: true
+  existingSecret: ui-auth-htpasswd   # key users.txt = gravitino/gravitino-ui-htpasswd
+
+extraArgs:
+  reverse-proxy: true
+  cookie-name: _platform_ui
+  cookie-domain: .172.30.1.145.sslip.io
+  whitelist-domain: .172.30.1.145.sslip.io
+  cookie-secure: true
+  cookie-samesite: lax
+  cookie-expire: 12h
+  cookie-refresh: 0s
+  pass-basic-auth: false
+  skip-auth-preflight: true
+  custom-templates-dir: /templates
+
+extraVolumes:
+  - name: templates
+    configMap:
+      name: ui-auth-templates
+extraVolumeMounts:
+  - name: templates
+    mountPath: /templates
+    readOnly: true
+
+serviceAccount:
+  enabled: true
+  automountServiceAccountToken: false   # no Kubernetes API access
+podDisruptionBudget:
+  enabled: false                        # single replica on a single node
+resources:
+  requests: {cpu: 20m, memory: 32Mi}
+  limits: {cpu: 500m, memory: 128Mi}

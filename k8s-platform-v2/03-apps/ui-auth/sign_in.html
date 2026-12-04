@@ -1,0 +1,35 @@
+{{define "sign_in.html"}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+           font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f3f4f6; color: #111827; }
+    form { background: #fff; padding: 2rem; border-radius: 12px; width: 320px;
+           box-shadow: 0 4px 24px rgba(0,0,0,.08); }
+    h1 { font-size: 1.25rem; margin: 0 0 .25rem; }
+    p { margin: 0 0 1.5rem; color: #6b7280; font-size: .9rem; }
+    label { display: block; font-size: .85rem; margin-bottom: 1rem; }
+    input { display: block; width: 100%; box-sizing: border-box; margin-top: .35rem; padding: .6rem .7rem;
+            border: 1px solid #d1d5db; border-radius: 8px; font-size: 1rem; }
+    button { width: 100%; padding: .7rem; border: 0; border-radius: 8px; background: #1f2937; color: #fff;
+             font-size: 1rem; cursor: pointer; }
+    .err { color: #b91c1c; margin: 1rem 0 0; }
+  </style>
+</head>
+<body>
+  <form method="POST" action="{{.ProxyPrefix}}/sign_in">
+    <h1>Data platform</h1>
+    <p>Sign in to continue</p>
+    <input type="hidden" name="rd" value="{{.Redirect}}">
+    <label>Username <input name="username" autocomplete="username" required autofocus></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit">Sign in</button>
+    {{ if eq .StatusCode 400 401 }}<p class="err">Wrong username or password.</p>{{ end }}
+  </form>
+</body>
+</html>
+{{end}}

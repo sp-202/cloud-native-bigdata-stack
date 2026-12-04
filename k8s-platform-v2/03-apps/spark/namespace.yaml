@@ -1,0 +1,76 @@
+# Production Spark 4.2.1 (since 2026-12-04; replaced the Spark 4.0.1 stack in default):
+#   spark       Spark Connect server (interactive / notebooks / BI), History Server, UI login page
+#   spark-jobs  the Airflow Spark jobs (one driver pod per task + its executors)
+# Two namespaces so interactive work and scheduled jobs each have their own quota and can never
+# starve each other (single node). Catalog: Gravitino "lakehouse" (03-apps/gravitino, Iceberg REST).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: spark
+  labels:
+    app.kubernetes.io/part-of: spark
+    purpose: spark-interactive
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: spark-jobs
+  labels:
+    app.kubernetes.io/part-of: spark
+    purpose: spark-batch-airflow
+---
+# spark: Connect driver (1-2 CPU, 2Gi) + at most 1 executor (2 cores, 6Gi) + History Server (1Gi)
+# + oauth2-proxy (UI login).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: spark-quota
+  namespace: spark
+spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 12Gi
+    limits.cpu: "8"
+    limits.memory: 14Gi
+    pods: "8"
+---
+# spark-jobs: sized with the Airflow pool spark_jobs (6 slots, deploy-airflow.sh). A small job
+# (driver 1.5Gi + 1 executor 2.5Gi, 1.5 CPU requested) takes 1 slot, inventory (driver 4Gi + 2 executors
+# x 6Gi, 3 CPU requested) 4 slots, so at most inventory + 2 small jobs (24Gi, 6 CPU) or 6 small jobs
+# (24Gi, 9 CPU) run at once and the rest wait queued in Airflow. 24Gi is what the node can spare
+# (48Gi; ~20Gi requested by everything else, plus room for a Connect executor).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: spark-jobs-quota
+  namespace: spark-jobs
+spec:
+  hard:
+    requests.cpu: "10"
+    requests.memory: 24Gi
+    limits.cpu: "20"
+    limits.memory: 26Gi
+    pods: "16"
+---
+# Defaults for pods that don't set resources (quota requires them).
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: spark
+spec:
+  limits:
+    - type: Container
+      default: {cpu: 500m, memory: 512Mi}
+      defaultRequest: {cpu: 100m, memory: 256Mi}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: spark-jobs
+spec:
+  limits:
+    - type: Container
+      default: {cpu: 500m, memory: 512Mi}
+      defaultRequest: {cpu: 100m, memory: 256Mi}
